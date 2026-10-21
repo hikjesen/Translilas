@@ -1,0 +1,36 @@
+name: Check upstream updates
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full local history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check new upstream commits
+        env:
+          UPSTREAM_REPO: metasequoiaime/msime
+          UPSTREAM_BRANCH: develop
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags --depth=2000 upstream "refs/heads/${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+          ahead=$(git rev-list --count "HEAD..refs/remotes/upstream/${UPSTREAM_BRANCH}")
+          echo "Upstream: ${UPSTREAM_REPO} (${UPSTREAM_BRANCH})" >> "$GITHUB_STEP_SUMMARY"
+          echo "New upstream commits not yet in this branch: ${ahead}" >> "$GITHUB_STEP_SUMMARY"
+          if (( ahead > 0 )); then
+            echo "::warning::${ahead} upstream commits available from ${UPSTREAM_REPO}/${UPSTREAM_BRANCH}; review before merging."
+          else
+            echo "Upstream is already included in the current branch."
+          fi
