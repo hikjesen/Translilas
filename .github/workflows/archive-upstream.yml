@@ -1,10 +1,8 @@
 name: Preserve upstream snapshot
 on:
-  schedule:
-    - cron: '29 3 * * *'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: upstream-archive
   cancel-in-progress: false
@@ -28,5 +26,4 @@ jobs:
           stamp=$(date -u +%Y%m%dT%H%M%SZ)
           source_ref="refs/remotes/archive-upstream/${UPSTREAM_BRANCH}"
           target_ref="refs/heads/upstream-archive/${stamp}"
-          git push origin "${source_ref}:${target_ref}"
-          echo "Saved upstream ${UPSTREAM_REPO}/${UPSTREAM_BRANCH} at ${target_ref}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Upstream at $(git rev-parse ${source_ref}); remote writes disabled: repository upstream includes workflow changes requiring elevated token rights. Tencent Git Archive stores the full snapshot." >> "$GITHUB_STEP_SUMMARY"
