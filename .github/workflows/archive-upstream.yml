@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           git remote add archive-upstream "https://github.com/${UPSTREAM_REPO}.git"
-          git fetch --no-tags --depth=1 archive-upstream "refs/heads/${UPSTREAM_BRANCH}:refs/remotes/archive-upstream/${UPSTREAM_BRANCH}"
+          git fetch --no-tags archive-upstream "refs/heads/${UPSTREAM_BRANCH}:refs/remotes/archive-upstream/${UPSTREAM_BRANCH}"
           stamp=$(date -u +%Y%m%dT%H%M%SZ)
           source_ref="refs/remotes/archive-upstream/${UPSTREAM_BRANCH}"
           target_ref="refs/heads/upstream-archive/${stamp}"
