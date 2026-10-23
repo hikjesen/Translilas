@@ -85,6 +85,8 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private void setup(String text) {
+        String operation = stage;
+        stage = operation + " / editor setup length " + text.length();
         Bundle value = new Bundle();
         value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
         check(await(field(EDITOR)).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value), "synthetic text setup");
@@ -93,11 +95,13 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length());
         // TextView 对「光标已经在目标位置」返回 false；应核对结果，不能当作设置失败。
         await(field(EDITOR)).performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
-        await(field(EDITOR).and(node -> node.getTextSelectionStart() == text.length()
+        // 空 TextView 不向无障碍节点公开选区（返回 -1）；空文本本身已限定唯一有效光标位置。
+        if (!text.isEmpty()) await(field(EDITOR).and(node -> node.getTextSelectionStart() == text.length()
             && node.getTextSelectionEnd() == text.length()));
         expect(text);
         SystemClock.sleep(300);
         awaitStableBounds(describedPrefix("输入方案：").and(AccessibilityNodeInfo::isEnabled));
+        stage = operation;
     }
 
     private void expect(String text) {
@@ -279,6 +283,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private void englishChecks() throws Exception {
+        stage = "English nine-key scheme selection";
         openEditor();
         setup("");
         tap(describedPrefix("输入方案："));
