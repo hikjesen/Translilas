@@ -34,4 +34,6 @@ Status: implemented
 
 本地通过新增两个纯状态回归、shell 语法、YAML 解析、差异检查与笔记校验。当前环境缺少 SDK/NDK，完整宿主编译、API lint、双 ABI APK 和 API 35 验收由工作流执行，结果以对应 SHA 的 Actions 记录为准。
 
-GitHub Actions 已在 `914bd7c` 与 `a2a204e` 上通过宿主检查、252 项 JVM 回归、198 个设备套件源码编译、六个版本 Java 编译和 API lint。设备任务在准备构建机阶段失败，尚未生成 APK 或设备证据，失败原因待完整日志确认。
+GitHub Actions 已在 `914bd7c` 与 `a2a204e` 上通过宿主检查、252 项 JVM 回归、198 个设备套件源码编译、六个版本 Java 编译和 API lint。`fe69ec4` 按未变的 Android 编译输入复用了 `a2a204e`。
+
+首次设备任务失败发生在新增的 50 GB 余量检查：独占 GitHub runner 尚有 28 GB 时被提前拒绝，未进入构建。本机多 worktree 的余量约束不应套用到用户指定的远端 CI。远端作业清理自身无关预装工具，保留 JDK、锁定 NDK 和 Rust；安装 SDK 后检查 24 GiB 余量，实际空间不足时明确停止。APK 与设备证据仍须等待后续实际结果。
