@@ -14,6 +14,8 @@ Android 以独立 EnglishNineKeyState 保存待选字母组、选择代次与输
 
 不修改 Rust 九键拼音算法、拼音 initial、公共 ABI 或配置格式；现有中文 T9 词典候选与逐字选择是独立路径。
 
+保留九宫格只对全拼九键入口生效，不能仅凭通用 nine_key 布局字符串判断：日语和注音也使用该字符串，需继续沿用它们原有的英文键面。
+
 ## Alternatives considered
 
 - 复用拼音 initial：代码量少，但它只限制汉语音节首字母，无法追加独立字符。

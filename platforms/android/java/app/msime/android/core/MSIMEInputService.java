@@ -4361,8 +4361,9 @@ public final class MSIMEInputService extends InputMethodService {
 
     int displayedTouchLayout(JSONObject value) {
         if (dedicatedEnglish) {
-            boolean nineKey = selectedScheme != null && "nine_key".equals(selectedScheme.touchKeyboardLayout());
-            if (value == null) nineKey |= touchLayoutHint() == QUANPIN_NINE_KEY_LAYOUT;
+            boolean nineKey = selectedScheme == KeyboardScheme.QUANPIN_NINE_KEY;
+            if (selectedScheme == null && value == null)
+                nineKey = touchLayoutHint() == QUANPIN_NINE_KEY_LAYOUT;
             return nineKey ? QUANPIN_NINE_KEY_LAYOUT : STANDARD_TOUCH_LAYOUT;
         }
         if (value == null) return touchLayoutHint();

@@ -35,10 +35,14 @@ final class Phase1CallbackCheck {
                     .put("cloud_candidates", false);
                 JSONObject initial = value(nativeType.getMethod("create", String.class).invoke(null, options.toString()));
                 session = initial.getLong("session");
-                value(nativeType.getMethod("focus", long.class, boolean.class).invoke(null, session, true));
+                JSONObject focused = value(nativeType.getMethod("focus", long.class, boolean.class).invoke(null, session, true));
                 field(type, "session").setLong(service, session);
-                field(type, "view").set(service, initial.getJSONObject("view"));
+                field(type, "view").set(service, focused.getJSONObject("view"));
                 field(type, "dedicatedEnglish").setBoolean(service, true);
+                field(type, "selectedScheme").set(service,
+                    loader.loadClass("app.msime.android.KeyboardScheme").getField("JAPANESE_NINE_KEY").get(null));
+                check(!(Boolean) method(type, "englishNineKeyActive").invoke(service),
+                    "other layouts retain existing English behavior");
                 field(type, "selectedScheme").set(service,
                     loader.loadClass("app.msime.android.KeyboardScheme").getField("QUANPIN_NINE_KEY").get(null));
                 field(type, "currentDocumentIdentifier").setLong(service, 71);

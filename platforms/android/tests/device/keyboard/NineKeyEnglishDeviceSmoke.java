@@ -99,7 +99,8 @@ public final class NineKeyEnglishDeviceSmoke extends DeviceSmoke {
             stage = "nine-key switches to English comma";
             tap(described("切换到英文输入"));
             await(key("ABC"));
-            tap(describedPrefix("常用标点："));
+            tap(key("@#"));
+            tap(described("常用标点 1：,"));
             await(field("msime-test-plain").and(node -> node.getText() != null
                 && node.getText().toString().equalsIgnoreCase("ok11、,")));
         } finally {

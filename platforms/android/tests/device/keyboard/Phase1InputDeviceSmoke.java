@@ -311,14 +311,14 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         tap(described("关闭符号面板"));
         check(!presentAny(described("选择英文字母 h")), "symbol panel retained pending letters");
         tap(key("GHI"));
-        tap(describedPrefix("常用标点："));
-        expect(" 1,");
+        tap(key("!"));
+        expect(" 1!");
         tap(key("GHI"));
         tap(key("换行"));
-        expect(" 1,\n");
+        expect(" 1!\n");
         tap(key("GHI"));
         tap(described("切换到中文输入"));
-        expect(" 1,\n");
+        expect(" 1!\n");
         tap(described("切换到英文输入"));
         check(!presentAny(described("选择英文字母 h")), "mode change retained pending letters");
         stage = "pending letters cannot cross editor boundaries";
@@ -326,7 +326,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         tap(field("msime-test-other"));
         check(!presentAny(described("选择英文字母 h")), "new editor retained pending letters");
         tap(field(EDITOR));
-        expect(" 1,\n");
+        expect(" 1!\n");
     }
 
     private void choose(char letter) throws Exception {
