@@ -31,9 +31,23 @@ tap() {
 "$adb" -s "$serial" shell am start -W -n app.msime.android/app.msime.android.home.HomeActivity >/dev/null
 ready=false
 settled=0
+system_anr_waits=0
 for attempt in $(seq 1 60); do
   # 应用刚启动、窗口还在切换时，uiautomator 偶尔报 `ERROR: null root node returned by UiTestAutomationBridge.` 并以非零退出；set -e 下这一次失败会让整个冒烟在第一条用例之前退出（API 35 上出现过）。轮询里把它当作这一拍还没就绪。
   if ! dump; then settled=0; sleep 1; continue; fi
+  # GitHub AVD 冷启动曾由 System UI、Phone 的 ANR 弹窗挡住引导页。
+  # 只等待这两个系统进程，最多两次并保留原窗口；产品 ANR 不在此处放行。
+  if [[ $(xmllint --xpath 'boolean(//node[@resource-id="android:id/aerr_wait"] and //node[@resource-id="android:id/alertTitle" and (contains(@text,"System UI") or contains(@text,"Phone"))])' "$xml") == true ]]; then
+    (( system_anr_waits < 2 )) || { echo "System bootstrap ANR did not recover" >&2; exit 1; }
+    system_anr_waits=$((system_anr_waits + 1))
+    mkdir -p target/android/phase1
+    cp "$xml" "target/android/phase1/system-bootstrap-anr-$system_anr_waits.xml"
+    echo "Waiting for a recorded system bootstrap ANR ($system_anr_waits/2)"
+    tap '//node[@resource-id="android:id/aerr_wait"]' || true
+    settled=0
+    sleep 1
+    continue
+  fi
   if [[ $(xmllint --xpath 'boolean(//node[contains(@text,"词库准备失败")])' "$xml") == true ]]; then echo "Device bootstrap failed" >&2; exit 1; fi
   if [[ $(xmllint --xpath 'boolean(//node[contains(@resource-id,":id/onboarding_skip")])' "$xml") == true ]]; then
     settled=0

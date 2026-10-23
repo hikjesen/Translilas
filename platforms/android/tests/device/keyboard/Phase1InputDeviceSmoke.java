@@ -72,7 +72,10 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         Bundle selection = new Bundle();
         selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, text.length());
         selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length());
-        check(await(field(EDITOR)).performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection), "synthetic caret setup");
+        // TextView 对「光标已经在目标位置」返回 false；应核对结果，不能当作设置失败。
+        await(field(EDITOR)).performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+        await(field(EDITOR).and(node -> node.getTextSelectionStart() == text.length()
+            && node.getTextSelectionEnd() == text.length()));
         expect(text);
         SystemClock.sleep(300);
         awaitStableBounds(describedPrefix("输入方案：").and(AccessibilityNodeInfo::isEnabled));

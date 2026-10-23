@@ -183,6 +183,19 @@ jobs:
             echo '专用 CI 安装工具后余量不足 24 GiB，停止原生构建' >&2
             exit 1
           fi
+      - name: 复用未变的原生编译输入缓存
+        id: native-cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/android-cargo
+            target/tooling/vcpkg
+            target/android-deps
+          key: android-phase1-native-v1-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**', 'crates/**', 'shared/**', 'resources/**', 'platforms/android/build-native.sh', 'platforms/android/native/**', 'platforms/android/triplets/**', 'platforms/android/vcpkg*') }}
       - name: 构建 full 双 ABI 原生测试 APK
         run: |
           set -euo pipefail
@@ -196,6 +209,19 @@ jobs:
           unzip -l target/android/msime-android.apk > target/android/phase1/apk-files.txt
           grep -q 'lib/arm64-v8a/libmsime_host_api.so' target/android/phase1/apk-files.txt
           grep -q 'lib/x86_64/libmsime_host_api.so' target/android/phase1/apk-files.txt
+      - name: 保存原生编译缓存
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/android-cargo
+            target/tooling/vcpkg
+            target/android-deps
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: 启动 API 35 专用模拟器
         run: |
           set -euo pipefail
@@ -222,6 +248,10 @@ jobs:
           if [[ "$RESULT" != success ]]; then
             timeout 10 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 logcat -d > target/android/phase1/logcat.txt 2>&1 || true
             timeout 10 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 logcat -d -b crash > target/android/phase1/crash.txt 2>&1 || true
+            timeout 15 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 shell uiautomator dump /data/local/tmp/msime-phase1-failure.xml || true
+            timeout 10 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 pull /data/local/tmp/msime-phase1-failure.xml target/android/phase1/window.xml || true
+            timeout 10 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 exec-out screencap -p > target/android/phase1/screen.png || true
+            timeout 10 "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 shell dumpsys activity activities > target/android/phase1/activities.txt || true
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
