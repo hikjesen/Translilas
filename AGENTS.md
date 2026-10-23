@@ -1,6 +1,29 @@
 # AGENTS.md
 
-给在本仓库工作的编码代理的操作约定。**架构边界、验证流程和各平台的验证覆盖面在 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，贡献流程在 [CONTRIBUTING.md](.github/CONTRIBUTING.md)——先读那两份，这里只写它们没有覆盖的操作细节。**
+给在本仓库工作的编码代理的操作约定。下面的项目级优先要求统一决定工作取舍与验证投入；架构边界、验证入口和各平台的验证覆盖面在 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，贡献流程在 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，动手前一并阅读。
+
+## 项目级优先要求：MVP 与 P0–P3
+
+当前项目以 **MVP 原则**为主，优先完成满足明确需求、可验证、可交付的最小闭环，避免过度设计、顺手重构和低价值完善，不进行过多的重复测试。
+
+**所有工作和问题**，包括需求、缺陷、重构、验证和顺带发现的差异，都先在内部依据**可验证证据、实际影响范围和可恢复性**分级，再决定处理顺序与投入。不要仅凭理论风险或尚未证实的推测升级。
+
+| 级别 | 判定依据 | 处理原则 |
+| --- | --- | --- |
+| P0 | 严重、广泛或不可恢复的核心目标、安全、资金或权限损害 | 立即处理 |
+| P1 | 核心目标、关键功能或实际交付实质受阻 | 优先解决，不一概视为紧急 |
+| P2 | 不阻塞核心目标的局部或次要差异 | 低优先级，按需核实、合并处理或延后，多数可不处理 |
+| P3 | 装饰、排版等微小影响 | 通常不处理 |
+
+默认把主要投入放在 P0–P1；大部分 P2–P3 可以不处理，或在用户明确提出后再处理。分级用于取舍，不为小事单独输出分级说明，也不把发现差异等同于必须修复。
+
+验证以**最小充分证据**为准：
+
+- 只运行与实际改动及受影响链路直接相关的检查；已有结果仍适用于当前代码和环境时直接复用，不重复运行，也不无故扩大到全量或全部平台。
+- 只有新的改动、失败或证据缺口确实需要时，才补充或扩大验证。纯文档改动检查内容、链接与差异即可，不启动无关编译和整套测试；修改决策笔记时运行已有笔记校验。
+- 涉及核心输入链路、数据持久化、安全或权限边界的改动，按真实风险完成必要验证；受影响原生宿主需要设备证据时，不能用编译通过替代。报告只陈述实际完成的验证。
+
+本节优先于本仓库其他文档中泛化的投入与重复验证要求。现有 CI、发布与安全门禁仍按实际流程执行。本次规则的依据见[决策笔记](.agents/notes/implemented/process/2026-10-23-mvp-priority-and-proportionate-verification.md)。
 
 ## 改动范围
 
@@ -8,7 +31,7 @@
 - **一个 issue 一个 PR。** 处理 GitHub issue 时，每个 issue 单独一条分支、一个 PR，正文写 `Fixes #N`（只做了其中一部分时写 `Refs #N`，不自动关闭）。不要把几个 issue 合进同一个 PR，即使它们是同一次一起处理的。做某件事时顺带发现、没有对应 issue 的小问题，并进那件事的 PR，不必另开。#7045 把 7 个互不相关的 issue（AI 候选占位、Linux 设置窗口闪烁、DeepL、五笔查码、Android 图片发送、Caps Lock 切换、候选栏跟随光标）塞进一个横跨六个平台的 PR，审查、合并和回滚都没法按 issue 分开，几项还没补完的验证也跟着其余的一起进了 develop。见 `.agents/notes/implemented/process/2026-10-11-one-issue-one-pr.md`。
 - 不复制相邻仓库的未提交内容；上游来源以远端实际默认分支和固定提交为准。
 - 日志、测试和提交中不得包含真实输入、凭据或私人资料，测试数据使用合成值。
-- CI 会在 Pull Request 上运行，提交前仍先跑本地 quick 门禁。发布 workflow 一律手动触发，不要在任务没有明确要求发布时去碰它们。
+- CI 会在 Pull Request 上运行，提交前按上文原则选择相关本地检查；涉及编译边界时使用 quick 门禁。发布 workflow 一律手动触发，不要在任务没有明确要求发布时去碰它们。
 - **改了文件读写、目录遍历、权限或安卓资源（drawable、主题、布局），合并前在安卓模拟器上跑过再说「验证过」。** macOS 上的单测和 CI 的编译、lint 都碰不到 Android 的限制：应用对 `/data` 只有搜索权限、SELinux 禁止应用建硬链接、Android 9 的 `GradientDrawable` 读不到带主题属性的径向渐变半径。0.3.0 带着这三个问题发出去（词库准备失败、匿名账号写不进、Android 9 一打开就崩溃），编译、lint 和 JVM 测试全绿。本机做法：`bash platforms/android/tests/device/start-emulator.sh 28`（35 同理），`MSIME_ANDROID_TEST_SERIAL=emulator-5566 bash platforms/android/tests/device/build-core-test.sh` 编出 client-base、client-core、client-providers 和 client-services 的单测，经 cargo runner `run-core-test.sh` 在设备上整套运行，再用 `smoke.sh emulator-5566 --core` 装包验收（API 35 不带 `--core`）。CI 的 `android-device.yml` 在合进 develop 后和发版前跑同样的两步，PR 上不跑，所以 PR 上要靠本机跑过。
 - **不要把 Tauri 生成的工程当成某个平台的产品去启动、调试或验收。** 每个平台的产品本体都是 `platforms/<os>` 下的原生宿主，Tauri/React 只是公共组件，而且不是每个宿主都承载它：共享 React 设置页只在 macOS、Linux（Tauri 设置应用）和 HarmonyOS（ArkWeb 加载的 rawfile，不经过 Tauri）上作为设置界面出现，Windows 的原生宿主只拉起 Tauri 的共享面板，iOS App 与 Android 发布 APK 两者都不含（见 docs/ARCHITECTURE.md 的「设置界面按平台归属」）。装机、启动和设备验收一律针对原生宿主；`apps/desktop` 的目录名和 Tauri 生成工程里自带的 bundle id 都不构成例外。
 

@@ -65,13 +65,15 @@ OpenCC 七份简繁转换表归 `msime-dictionary/sources/opencc/`，由 `resour
 
 ## 验证
 
+验证投入遵循 [AGENTS.md 的项目级优先要求](../AGENTS.md#项目级优先要求mvp-与-p0p3)：先按证据、实际影响范围和可恢复性分级，再选择最小充分的验证。以下说明可用入口与覆盖面，不要求每项任务都运行全部检查；纯文档改动无需编译，已有充分且仍适用的结果无需重复运行。
+
 GitHub Actions 在 Pull Request 上分几条线跑，各自只被相关改动叫起来。`ci.yml` 跑仓库级检查：actionlint 校验全部 workflow 和它们内嵌的 shell，dependency-review 按 high 阈值拦截依赖。`ci-macos.yml` 用 Xcode 26.3（与发版同一个版本）在 arm64（Depot 的 macOS 26）与 x86_64（GitHub 的 macos-15-intel）上构建原生宿主并跑 ctest，另有一个 ASan/UBSan 任务，构建完还会 ad-hoc 签名并断言 bundle 的架构与 Info.plist 输入法键；macOS runner 只有 5 台，所以发往 `develop` 的 PR 只跑 arm64，x86_64 与 ASan/UBSan 留给发往 `main` 的 PR、定时运行和手动触发，推到 `develop` 或 `main` 时 macOS 与 iOS 都不再构建（PR 上已经跑过，合并后的回归由每天的定时运行兜底）。`ci-ios.yml` 跑共享 Swift 后端的 `swift test`、键盘工程配置校验和 XcodeGen 工程生成，其中偏重的设置与皮肤分片、以及需要 ML Kit 的手写用例只在进 `main` 的 Pull Request 上跑。`ci-platforms.yml` 在对应平台或共享层有改动时检查 Android（宿主契约与 JVM 冒烟）、Linux（固定容器内构建并跑 ctest）、HarmonyOS（类型检查与键盘逻辑测试）和 Windows（MinGW x64 交叉构建，以及 Windows runner 上独立编译 WinUI 3 设置工程），共享层（`crates/`、工作区清单、工具链等）有改动时还以普通用户在 Linux 上跑 `msime-engine` 的单元测试和 golden 基准。纯文档改动走 `ci-docs.yml`，它跑同一组仓库级检查并补上平台 workflow 按路径跳过的那几个必需检查名，免得一个只改 README 的 Pull Request 永远等一个不会来的报告。`codeql.yml` 在发往 `main` 的 Pull Request、推送到 `main` 和每日定时时扫 Actions、C/C++、Python 和 Rust，其中 Rust 覆盖 clippy 与 cargo audit 看不到的 FFI；Swift 分析只在每日定时和手动触发时跑，理由与 macOS 在推送时不构建相同；发往 `develop` 的 Pull Request 不扫，`develop` 由每日定时和发版时进 `main` 的那个 Pull Request 覆盖。`cargo-audit.yml` 单独对 `Cargo.lock` 的公告把关，在 `Cargo.lock`、`.cargo/audit.toml` 或它自身 workflow 变化的 Pull Request、推送到 `main` 以及每日定时运行：新公告是外部事件，不该让每个 Pull Request 同时变红，所以它不做必需检查。
 
 CI 之外的那一半由本地验证覆盖：上面这些作业没跑到的 Rust crate 的 `cargo test`、clippy、前端的类型检查与 vitest、Wine 下的 Windows 套件、句子转换评测和重排延迟预算都只在本地跑。它同时也是提交前的快速反馈：
 
 ```sh
-bash scripts/verify-local.sh --quick   # 只编译，合并前的门禁
-bash scripts/verify-local.sh           # 全量
+bash scripts/verify-local.sh --quick   # 涉及编译边界时使用，按改动范围选择阶段
+bash scripts/verify-local.sh           # 需要扩大验证时使用的全量入口
 ```
 
 Windows 的编译门禁不需要 Windows 机器。装好 MinGW（`x86_64-w64-mingw32-g++`）后，在主工作区跑一次 `platforms/windows/build-cross.sh x64` 把 vcpkg 引导到清单基线，整台机器就位了：之后 `verify-local.sh` 在任何一个 worktree 里都会自动接管这条路径，把 host DLL、TSF DLL、Server 与全部原生测试链接一遍（vcpkg 树从 `MSIME_VCPKG_ROOT`、本工作区的 `target/tooling/vcpkg`、主工作区的同名目录依次查找；编译好的依赖放在该 vcpkg 树旁边共用，不必每个 worktree 各自把 curl 再编一遍）。没有这套环境时该阶段仍然跳过，但会把这行命令打出来——它曾经在每台机器上都只打印「skipped」，而背后的原生构建同时坏了六处。
