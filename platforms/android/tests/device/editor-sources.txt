@@ -5,6 +5,8 @@ platforms/android/tests/device/core/EditorActivity.java
 platforms/android/tests/device/core/EnglishCorrectionEditorActivity.java
 platforms/android/tests/device/keyboard/EnglishCorrectionDeviceSmoke.java
 platforms/android/tests/device/core/DeviceSmoke.java
+platforms/android/tests/device/keyboard/Phase1InputDeviceSmoke.java
+platforms/android/tests/device/keyboard/Phase1CallbackCheck.java
 platforms/android/tests/device/core/ImageClipProvider.java
 platforms/android/tests/device/clipboard/ClipboardImageDeviceSmoke.java
 platforms/android/tests/device/candidate/CandidatePanelDeviceSmoke.java

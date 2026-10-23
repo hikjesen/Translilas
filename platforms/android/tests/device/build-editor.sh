@@ -20,6 +20,13 @@ jar --create --file "$build_dir/classes.jar" -C "$build_dir/classes" .
 mkdir -p "$build_dir/assets/contracts/account-session-layouts"
 cp shared/contracts/account-session-layouts/cases.json "$build_dir/assets/contracts/account-session-layouts/cases.json"
 editor_manifest=platforms/android/tests/device/AndroidManifest.xml
+if [[ "${MSIME_ANDROID_PHASE1_TESTS:-0}" == 1 ]]; then
+  [[ -z "${MSIME_ANDROID_UPSTREAM_SKINS:-}" ]] || { echo "专项设备入口不能同时启用" >&2; exit 1; }
+  # API 35 的清单上限为 100 项；沿用专项替换入口，不挤占默认套件。
+  editor_manifest="$build_dir/phase1-manifest.xml"
+  sed 's/app.msime.android.test.CandidateCanvasDeviceSmoke/app.msime.android.test.Phase1InputDeviceSmoke/' \
+    platforms/android/tests/device/AndroidManifest.xml > "$editor_manifest"
+fi
 # 完整上游皮肤仅用于显式验收；固定提交归档，不能复制检出目录里的未提交资源，也不进入默认测试包。
 if [[ -n "${MSIME_ANDROID_UPSTREAM_SKINS:-}" ]]; then
   upstream_commit=dd018f79858314ed542a47c528608752b13bd261

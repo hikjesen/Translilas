@@ -398,7 +398,7 @@ final class ImeLetterRows {
 
     private boolean backspaceContextValid() {
         return backspaceTarget != null && backspaceTarget == s.connection
-            && backspaceRevision == s.editorContextRevision;
+            && backspaceRevision == s.editorDocumentIdentifier();
     }
 
     /** 短按松手退格；左滑、长按只清待提交内容，上滑沿用快速删除，长按后下滑可撤回。 */
@@ -411,7 +411,7 @@ final class ImeLetterRows {
                     s.backspaceRepeated = false;
                     s.backspaceClearedComposition = false;
                     backspaceTarget = s.connection;
-                    backspaceRevision = s.editorContextRevision;
+                    backspaceRevision = s.editorDocumentIdentifier();
                     backspaceDownX = event.getX();
                     backspaceDownY = event.getY();
                     backspaceGesture.begin(s.hasPendingInput());

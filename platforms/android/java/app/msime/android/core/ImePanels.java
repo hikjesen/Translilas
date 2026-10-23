@@ -285,6 +285,7 @@ final class ImePanels {
     }
 
     void showSymbolPanel() {
+        s.cancelEnglishNineKeyPending();
         if (s.session == 0 || s.connection == null || s.symbolPanel == null) {
             s.notice("符号面板尚未就绪");
             return;

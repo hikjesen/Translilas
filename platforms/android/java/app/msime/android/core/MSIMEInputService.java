@@ -544,6 +544,8 @@ public final class MSIMEInputService extends InputMethodService {
     boolean traditionalChineseOutput;
     int editorInputType;
     private long currentDocumentIdentifier;
+
+    long editorDocumentIdentifier() { return currentDocumentIdentifier; }
     private long nextDocumentIdentifier = 1;
     private final KeyboardInputContext inputContext = new KeyboardInputContext();
     KeyboardLayout.Layer keyboardLayer = KeyboardLayout.Layer.LETTERS;
@@ -5131,6 +5133,8 @@ public final class MSIMEInputService extends InputMethodService {
         }
         // 迟到的回报可能只是输入法自己上一次写入的回声（例如上屏之后用户已经按下了下一个键），那不是光标移动，不能把新开始的组字取消掉；对不上任何预期的才按原来的规则处理。
         boolean ownEcho = selectionEcho.acknowledge(newStart, newEnd, composingStart, composingEnd);
+        // 自己连删引起的选区回声不能取消按压；外部移动光标则终止旧计时器。
+        if (!ownEcho && selectionChanged) imeLetterRows.cancelBackspaceRepeat();
         if (!ownEcho && selectionChanged) englishCorrectionRejectedPrefix = "";
         if (!ownEcho && quickDeleteUndo != null && !quickDeleteUndo.atSelection(newStart, newEnd)) {
             // 分段删除的中间选区回报可能迟到；按编辑器此刻的真实位置核对，不能仅凭旧回报丢掉备份。

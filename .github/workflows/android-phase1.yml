@@ -1,0 +1,177 @@
+name: Android phase1 acceptance
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - 'platforms/android/**'
+      - '.github/workflows/android-phase1.yml'
+      - 'rust-toolchain.toml'
+      - 'Cargo.lock'
+      - 'resources/**'
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  scope:
+    if: ${{ !github.event.pull_request.draft && github.head_ref == 'feat/android-phase1-local-input' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.scope.outputs.changed }}
+      source: ${{ steps.scope.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          changed=true
+          if [[ "$EVENT_ACTION" == synchronize && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BEFORE"; then
+            if ! git diff --name-only "$BEFORE" HEAD | grep -Eq '^(platforms/android/|resources/|Cargo.lock$|rust-toolchain.toml$|\.github/workflows/android-phase1.yml$)'; then
+              changed=false
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  host:
+    name: Android phase1 host
+    needs: scope
+    if: needs.scope.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    concurrency:
+      group: android-phase1-host-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.source }}
+          persist-credentials: false
+      - name: 复用同一提交已通过的宿主检查
+        id: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.scope.outputs.source }}
+        run: |
+          set -euo pipefail
+          covered=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE/check-runs" --paginate \
+            --jq '[.check_runs[] | select(.name == "Android host" and .conclusion == "success")] | length')
+          if [[ "$covered" =~ [1-9] ]]; then echo 'covered=true' >> "$GITHUB_OUTPUT"; else echo 'covered=false' >> "$GITHUB_OUTPUT"; fi
+      - name: 安装锁定的 Android 检查工具
+        if: steps.coverage.outputs.covered != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes ripgrep
+          { yes || true; } | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            'ndk;28.2.13676358' 'build-tools;35.0.0' 'platforms;android-35' 'platforms;android-36' >/dev/null
+          grep -q '28.2.13676358' "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
+      - name: 运行现有宿主契约、Java 编译和 API lint
+        if: steps.coverage.outputs.covered != 'true'
+        run: |
+          set -euo pipefail
+          bash platforms/android/check-host.sh
+          apps/desktop/src-tauri/gen/android/gradlew --project-dir platforms/android/gradle-app --console=plain \
+            compileFullReleaseJavaWithJavac compilePinyinReleaseJavaWithJavac compileWubiReleaseJavaWithJavac \
+            compileJapaneseReleaseJavaWithJavac compileVietnameseReleaseJavaWithJavac compileTibetanReleaseJavaWithJavac lintFullRelease
+
+  device:
+    name: Android phase1 full APK and API 35
+    needs: [scope, host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: android-phase1-device-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      MSIME_ANDROID_ABIS: arm64-v8a x86_64
+      MSIME_EDITION: full
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.source }}
+          persist-credentials: false
+      - name: 准备临时构建机和锁定工具链
+        run: |
+          set -euo pipefail
+          # 只清理本次临时 runner 的无关预装工具，保留 Android、JDK 和 Rust。
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h .
+          test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 52428800
+          sudo apt-get update
+          sudo apt-get install --yes libxml2-utils
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+          { yes || true; } | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            'ndk;28.2.13676358' 'build-tools;35.0.0' 'platforms;android-35' 'platforms;android-36' \
+            emulator platform-tools 'system-images;android-35;default;x86_64' >/dev/null
+          grep -q '28.2.13676358' "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
+      - name: 构建 full 双 ABI 原生测试 APK
+        run: |
+          set -euo pipefail
+          mkdir -p target/android/phase1 target/resources
+          git rev-parse HEAD > target/android/phase1/commit.txt
+          bash platforms/windows/bootstrap-vcpkg.sh
+          resource_dir="$(cargo run --quiet -p msime-client-core --example install_resources --locked -- target/resources)"
+          bash platforms/android/build-apk.sh "$resource_dir" 2>&1 | tee target/android/phase1/build.log
+          sha256sum target/android/msime-android.apk > target/android/phase1/SHA256SUMS
+          unzip -l target/android/msime-android.apk > target/android/phase1/apk-files.txt
+          grep -q 'lib/arm64-v8a/libmsime_host_api.so' target/android/phase1/apk-files.txt
+          grep -q 'lib/x86_64/libmsime_host_api.so' target/android/phase1/apk-files.txt
+      - name: 启动 API 35 专用模拟器
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          nohup bash platforms/android/tests/device/start-emulator.sh 35 > target/android/phase1/emulator.log 2>&1 &
+          adb="$ANDROID_SDK_ROOT/platform-tools/adb"
+          timeout 600 "$adb" -s emulator-5580 wait-for-device
+          timeout 600 bash -c "until [ \"\$('$adb' -s emulator-5580 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 5; done"
+      - name: 阶段专项验收
+        run: |
+          set -euo pipefail
+          bash platforms/android/tests/device/phase1.sh emulator-5580 2>&1 | tee target/android/phase1/device.log
+      - name: 保存验收状态和设备日志
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          SOURCE: ${{ needs.scope.outputs.source }}
+        run: |
+          mkdir -p target/android/phase1
+          printf '提交：%s\n宿主检查：通过或复用同提交成功记录\n设备任务：%s\n版本：full\nABI：arm64-v8a x86_64\n模拟器：API 35\n' "$SOURCE" "$RESULT" > target/android/phase1/report.txt
+          if [[ -f target/android/msime-android.apk ]]; then sha256sum target/android/msime-android.apk > target/android/phase1/APK-SHA256; fi
+          if [[ "$RESULT" != success ]]; then
+            "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 logcat -d > target/android/phase1/logcat.txt 2>&1 || true
+            "$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 logcat -d -b crash > target/android/phase1/crash.txt 2>&1 || true
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-phase1-${{ needs.scope.outputs.source }}
+          path: |
+            target/android/msime-android.apk
+            target/android/editor-test.apk
+            target/android/phase1/
+          if-no-files-found: error
+          retention-days: 7
+      - name: 关闭专用模拟器
+        if: always()
+        run: '"$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5580 emu kill || true'

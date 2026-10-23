@@ -31,6 +31,8 @@ Status: implemented
 
 ## Consequences
 
+2026-10-23 Android 本地输入阶段由用户明确指定在实施 PR 转为待审阅后构建 full 双 ABI 测试 APK、执行 API 35 专项验收；仅对实施分支启用，见[阶段专项决定](../testing/2026-10-23-android-phase1-acceptance.md)。其余 PR 与发布流程仍遵循本篇。
+
 - **收益**：功能分支的 PR 不再打 APK、不起模拟器、不打 macOS 包、不上传 web 产物；模拟器的间歇失败不再让无关 PR 变红。
 - **代价**：Android 设备上才出现的运行时问题（权限、SELinux、旧系统缺陷、首次启动崩溃）和打包脚本问题，要等合进 develop 后才报出，修的人得回头定位是哪次推送带进来的。动了文件读写、权限或安卓资源的改动，合并前仍要按 `AGENTS.md` 在本机模拟器上跑过。
 - **仍然没有覆盖**：develop 上 `android-device` 或 macOS 打包失败时没有自动回滚或通知，靠看 develop 的 Actions 页面。
