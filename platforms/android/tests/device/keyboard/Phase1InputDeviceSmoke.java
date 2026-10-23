@@ -155,18 +155,27 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         key = deleteBounds();
         down = SystemClock.uptimeMillis();
         touch(down, MotionEvent.ACTION_DOWN, key.centerX(), key.centerY());
-        secondPointer(down, key.centerX(), key.centerY());
-        touch(down, MotionEvent.ACTION_CANCEL, key.centerX(), key.centerY());
+        secondPointer(down, MotionEvent.ACTION_POINTER_DOWN, key.centerX(), key.centerY());
+        secondPointer(down, MotionEvent.ACTION_POINTER_UP, key.centerX(), key.centerY());
+        touch(down, MotionEvent.ACTION_UP, key.centerX(), key.centerY());
         SystemClock.sleep(700);
         expect(PREFIX);
         stage = "field switch cancels held delete";
+        String otherPrefix = "合成第二框XYZ";
+        AccessibilityNodeInfo other = await(field("msime-test-other"));
+        Bundle otherText = new Bundle();
+        otherText.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, otherPrefix);
+        check(other.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, otherText), "second synthetic text setup");
+        other = await(field("msime-test-other").and(node -> equalsText(otherPrefix, node.getText())));
         key = deleteBounds();
         down = SystemClock.uptimeMillis();
         touch(down, MotionEvent.ACTION_DOWN, key.centerX(), key.centerY());
-        tap(field("msime-test-other"));
-        touch(down, MotionEvent.ACTION_UP, key.centerX(), key.centerY());
+        // 持有删除手势时不能再注入另一组 DOWN/UP；焦点操作仍走真实编辑器与 IME 生命周期。
+        check(other.performAction(AccessibilityNodeInfo.ACTION_FOCUS), "switch synthetic editor focus");
+        finishTouch(down, MotionEvent.ACTION_UP, key.centerX(), key.centerY());
         SystemClock.sleep(700);
-        await(field("msime-test-other").and(node -> node.getText() == null || node.getText().length() == 0 || node.isShowingHintText()));
+        await(field("msime-test-other").and(AccessibilityNodeInfo::isFocused)
+            .and(node -> equalsText(otherPrefix, node.getText())));
         tap(field(EDITOR));
         expect(PREFIX);
         stage = "keyboard hide cancels held delete";
@@ -174,9 +183,10 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         down = SystemClock.uptimeMillis();
         touch(down, MotionEvent.ACTION_DOWN, key.centerX(), key.centerY());
         check(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK), "hide keyboard");
-        touch(down, MotionEvent.ACTION_CANCEL, key.centerX(), key.centerY());
+        finishTouch(down, MotionEvent.ACTION_CANCEL, key.centerX(), key.centerY());
         SystemClock.sleep(700);
         expect(PREFIX);
+        check(!presentAny(key("⌫")), "keyboard hide did not complete");
         tap(field(EDITOR));
         await(key("⌫"));
     }
@@ -377,13 +387,22 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private void touch(long down, int action, float x, float y) {
+        check(injectTouch(down, action, x, y), "synthetic touch injection " + action);
+    }
+
+    /** 焦点切换或收起窗口后系统可能已取消触点，终止事件允许被拒；随后仍须核对两框内容与隐藏状态。 */
+    private void finishTouch(long down, int action, float x, float y) {
+        injectTouch(down, action, x, y);
+    }
+
+    private boolean injectTouch(long down, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        try { check(automation.injectInputEvent(event, true), "synthetic touch injection"); }
+        try { return automation.injectInputEvent(event, true); }
         finally { event.recycle(); }
     }
 
-    private void secondPointer(long down, float x, float y) {
+    private void secondPointer(long down, int action, float x, float y) {
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[2];
         MotionEvent.PointerCoords[] coordinates = new MotionEvent.PointerCoords[2];
         for (int i = 0; i < 2; i++) {
@@ -397,7 +416,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
             coordinates[i].size = 1;
         }
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            action | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
             2, properties, coordinates, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
         try { check(automation.injectInputEvent(event, true), "second pointer injection"); }
         finally { event.recycle(); }
