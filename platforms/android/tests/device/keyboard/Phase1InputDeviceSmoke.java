@@ -82,10 +82,17 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private void expect(String text) {
-        await(field(EDITOR).and(node -> equalsText(text, node.getText())));
+        await(field(EDITOR).and(node -> text.isEmpty() ? emptyEditor(node) : equalsText(text, node.getText())));
     }
 
-    private String text() { return await(field(EDITOR)).getText().toString(); }
+    private static boolean emptyEditor(AccessibilityNodeInfo node) {
+        return node.isShowingHintText() || node.getText() == null || node.getText().length() == 0;
+    }
+
+    private String text() {
+        AccessibilityNodeInfo node = await(field(EDITOR));
+        return emptyEditor(node) ? "" : node.getText().toString();
+    }
 
     private void deletionChecks() throws Exception {
         for (String composition : new String[] {"n", "nihao"}) {

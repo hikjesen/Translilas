@@ -98,6 +98,7 @@ jobs:
           set -euo pipefail
           covered=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE/check-runs" --paginate \
             --jq '[.check_runs[] | select((.name == "Android host" or .name == "Android phase1 host") and .conclusion == "success")] | length')
+          java_covered=false
           # 相邻提交只改本工作流或 Markdown 时，Android 编译输入相同，复用已经取得的宿主证据。
           if [[ ! "$covered" =~ [1-9] ]] && git rev-parse HEAD^ >/dev/null 2>&1; then
             if ! git diff --name-only HEAD^ HEAD | grep -Eqv '(^\.github/workflows/android-phase1.yml$|\.md$)'; then
@@ -106,8 +107,19 @@ jobs:
                 --jq '[.check_runs[] | select((.name == "Android host" or .name == "Android phase1 host") and .conclusion == "success")] | length')
               if [[ "$covered" =~ [1-9] ]]; then echo "复用宿主检查：$source_parent，Android 编译输入未变化"; fi
             fi
+            # 仅调整设备夹具时，重新编译夹具与运行宿主契约，复用未变产品的 Java/API lint。
+            if [[ ! "$covered" =~ [1-9] ]] && ! git diff --name-only HEAD^ HEAD | grep -Eqv '(^platforms/android/tests/|^\.github/workflows/android-phase1.yml$|\.md$)'; then
+              source_parent=$(git rev-parse HEAD^)
+              java_verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$source_parent/check-runs" --paginate \
+                --jq '[.check_runs[] | select((.name == "Android host" or .name == "Android phase1 host") and .conclusion == "success")] | length')
+              if [[ "$java_verified" =~ [1-9] ]]; then
+                java_covered=true
+                echo "复用 Java 编译与 API lint：$source_parent，Android 产品编译输入未变化；夹具重新检查"
+              fi
+            fi
           fi
           if [[ "$covered" =~ [1-9] ]]; then echo 'covered=true' >> "$GITHUB_OUTPUT"; else echo 'covered=false' >> "$GITHUB_OUTPUT"; fi
+          echo "java_covered=$java_covered" >> "$GITHUB_OUTPUT"
       - name: 安装锁定的 Android 检查工具
         if: steps.coverage.outputs.covered != 'true'
         run: |
@@ -119,15 +131,19 @@ jobs:
           grep -q '28.2.13676358' "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
       - name: 运行现有宿主契约、Java 编译和 API lint
         if: steps.coverage.outputs.covered != 'true'
+        env:
+          JAVA_COVERED: ${{ steps.coverage.outputs.java_covered }}
         run: |
           set -euo pipefail
           mkdir -p target/android/phase1-host
           exec > >(tee target/android/phase1-host/checks.log) 2>&1
           git rev-parse HEAD > target/android/phase1-host/commit.txt
           bash platforms/android/check-host.sh
-          apps/desktop/src-tauri/gen/android/gradlew --project-dir platforms/android/gradle-app --console=plain \
-            compileFullReleaseJavaWithJavac compilePinyinReleaseJavaWithJavac compileWubiReleaseJavaWithJavac \
-            compileJapaneseReleaseJavaWithJavac compileVietnameseReleaseJavaWithJavac compileTibetanReleaseJavaWithJavac lintFullRelease
+          if [[ "$JAVA_COVERED" != true ]]; then
+            apps/desktop/src-tauri/gen/android/gradlew --project-dir platforms/android/gradle-app --console=plain \
+              compileFullReleaseJavaWithJavac compilePinyinReleaseJavaWithJavac compileWubiReleaseJavaWithJavac \
+              compileJapaneseReleaseJavaWithJavac compileVietnameseReleaseJavaWithJavac compileTibetanReleaseJavaWithJavac lintFullRelease
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.coverage.outputs.covered != 'true'
         with:
