@@ -2860,15 +2860,17 @@ public final class MSIMEInputService extends InputMethodService {
         imeModeScope = nextImeModeScope;
         liveInputModePreferencesLoaded = true;
         JSONObject nextView = result.getJSONObject("view");
-        // 引号与方头括号样式变了也重建键行：符号键、字母提示和 123 层的键面都跟着它画。
-        boolean rebuildLayout = displayedTouchLayout(view) != displayedTouchLayout(nextView)
-            || japaneseEmojiKeyChanged
-            || !InputViewValuePolicy.punctuationMarks(view).equals(
-                InputViewValuePolicy.punctuationMarks(nextView));
         enabledSchemes = nextSchemeConfiguration.enabled();
         visibleSchemes = nextSchemeConfiguration.visible();
         selectedScheme = nextSchemeConfiguration.selected();
         rememberChineseScheme();
+        // 英文键面取决于已选方案：先采用实时选择，再与已经画出的键面比较。
+        // 连接重启先读出厂副本时可能暂画 26 键，实时九键选择到达后仍须恢复九宫格。
+        // 引号与方头括号样式变化也要更新符号键、角标与数字层。
+        boolean rebuildLayout = imeLetterRows.drawnTouchLayout() != displayedTouchLayout(nextView)
+            || japaneseEmojiKeyChanged
+            || !InputViewValuePolicy.punctuationMarks(view).equals(
+                InputViewValuePolicy.punctuationMarks(nextView));
         preferencesSnapshot = accepted;
         if (!clipboardHistoryEnabled && clipboardHistory != null) {
             clipboardHistory.clearQuietly();

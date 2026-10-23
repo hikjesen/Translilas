@@ -300,6 +300,8 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         for (String word : new String[] {"github", "GitHub", "hh", "i", "qzxvhh"}) {
             stage = "exact literal word " + word;
             setup("");
+            // SET_TEXT 会重启编辑器连接；实时方案恢复后仍须是英文九键。
+            await(key("ABC"));
             for (char letter : word.toCharArray()) {
                 if (Character.isUpperCase(letter)) tap(key("⇧"));
                 choose(letter);
