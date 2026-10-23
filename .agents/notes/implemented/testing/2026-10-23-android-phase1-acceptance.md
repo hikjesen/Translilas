@@ -34,6 +34,14 @@ Status: implemented
 
 ## Verification
 
+最终实施提交 `b7a39292fc578229200178d7a4b0f9cb7e0e1371` 的[验收运行](https://github.com/hikjesen/Translilas/actions/runs/39961643849)已全部通过。宿主重新执行 252 项 JVM 回归、198 个设备套件源码编译、六个版本 Gradle Java 编译及 API lint；198 是编译数量，不代表运行了整套设备测试。
+
+同一提交完成 full 原生 APK 构建，检查 arm64-v8a 与 x86_64 原生库，在 API 35 x86_64 专用 AVD 取得 delete、candidates、english 三段 `MSIME_DEVICE_SMOKE_PASSED`。A 证明未提交组词清除不改已上屏前缀、连删与上滑撤回、触摸取消及生命周期；B 证明 3/6/10 保存重读、真实候选页数量与选词、组词延后和旧值保留；C 证明 `github`、`GitHub`、`hh`、`i`、`qzxvhh` 逐字输入、大小写/控制键、刷新/重启/焦点及拒写/过期回调。
+
+[测试 APK、SHA-256、源提交与报告](https://github.com/hikjesen/Translilas/actions/runs/39961643849/artifacts/12506412934)和[小型日志包](https://github.com/hikjesen/Translilas/actions/runs/39961643849/artifacts/12506487609)保留七天，至北京时间 2026-10-30 约 21:56。主 APK `msime-android.apk` 的 SHA-256 为 `ed9611f196303b02165d558e873e577f5b5f5602ca92df9c8f2cc5b5ffb78b70`；`editor-test.apk` 是设备夹具。APK 为开发签名测试产物，未合并或发布。arm64-v8a 取得构建与库检查证据，运行证据限 API 35 x86_64 模拟器，不扩展为其他版本或物理设备结论。
+
+以下保留定位过程中形成的证据与修正依据。
+
 本地通过新增两个纯状态回归、shell 语法、YAML 解析、差异检查与笔记校验。当前环境缺少 SDK/NDK，完整宿主编译、API lint、双 ABI APK 和 API 35 验收由工作流执行，结果以对应 SHA 的 Actions 记录为准。
 
 GitHub Actions 已在 `914bd7c` 与 `a2a204e` 上通过宿主检查、252 项 JVM 回归、198 个设备套件源码编译、六个版本 Java 编译和 API lint。`fe69ec4` 按未变的 Android 编译输入复用了 `a2a204e`。
@@ -62,4 +70,4 @@ GitHub Actions 已在 `914bd7c` 与 `a2a204e` 上通过宿主检查、252 项 JV
 
 `b2047bf` 三段取证明确了阻塞：A 全部通过；B、C 都在空编辑器初始化等待选区 0，实际节点长度 0、已聚焦、选区为 -1，尚未执行后续输入。Android 空 TextView 不公开选区，空框只核对为空，非空框继续严格核对光标位置。同偏好真实 JNI 同时返回 page_size=3、candidates=3、page_count=62，验证了存储参数进入引擎。真实 UI 分页及英文逐字结论仍待后续设备结果，不把 JNI 查询当作完整验收。夹具阶段名补上初始化步骤，避免后续定位误把准备失败归为候选行为。
 
-`dcfbf0a` 的 A、B 三段中前两段全部通过：3/6/10 保存、重读、真实分页、组词延后与历史值保留均取得设备证据。C 进入真实逐字路径后发现连接重启会退为 QWERTY，停在 github 首字母定位；工具栏仍显示拼9。实时偏好比较发生在更新 selectedScheme 之前，英文模式下前后布局都被旧选择解析为 26 键，因此漏掉重建。改为先采用实时方案，再与实际已绘制布局比较；生产代码变化后重新执行产品 Java/API lint 及三段设备验收。
+`dcfbf0a` 的三段专项中 A、B 全部通过：3/6/10 保存、重读、真实分页、组词延后与历史值保留均取得设备证据。C 进入真实逐字路径后发现连接重启会退为 QWERTY，停在 github 首字母定位；工具栏仍显示拼9。实时偏好比较发生在更新 selectedScheme 之前，英文模式下前后布局都被旧选择解析为 26 键，因此漏掉重建。改为先采用实时方案，再与实际已绘制布局比较；生产代码变化后重新执行产品 Java/API lint 及三段设备验收。
