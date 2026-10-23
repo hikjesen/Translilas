@@ -6,12 +6,49 @@ import android.view.inputmethod.InputConnection;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import org.json.JSONObject;
 
 /** 使用已安装的产品类与真实 JNI，隔离检查拒写和旧回调；不导出测试接口。 */
 final class Phase1CallbackCheck {
     private Phase1CallbackCheck() { }
+
+    /** 使用同一份持久化偏好核对真实 JNI 页信息；只打印计数和长度。 */
+    static void logNativePage(DeviceSmoke test, JSONObject runtimeOptions, File preferences) {
+        test.runOnMainSync(() -> {
+            Class<?> nativeType = null;
+            long session = 0;
+            try {
+                JSONObject options = new JSONObject(runtimeOptions.toString());
+                options.put("preferences", new JSONObject(new String(Files.readAllBytes(preferences.toPath()),
+                    StandardCharsets.UTF_8)).getJSONObject("preferences"));
+                nativeType = test.getTargetContext().getClassLoader().loadClass("app.msime.android.NativeClient");
+                session = value(nativeType.getMethod("create", String.class).invoke(null, options.toString())).getLong("session");
+                nativeType.getMethod("focus", long.class, boolean.class).invoke(null, session, true);
+                Method character = nativeType.getMethod("character", long.class, int.class, boolean.class);
+                character.invoke(null, session, (int) 'n', false);
+                JSONObject view = value(character.invoke(null, session, (int) 'i', false)).getJSONObject("view");
+                JSONObject summary = new JSONObject();
+                for (String key : view.keySet()) {
+                    Object item = view.get(key);
+                    if (item instanceof org.json.JSONArray array) summary.put(key + "_count", array.length());
+                    else if (item instanceof Number || item instanceof Boolean) summary.put(key, item);
+                    else if (item instanceof String text) summary.put(key + "_length", text.length());
+                }
+                android.util.Log.e("MSIMEPhase1Test", "同偏好 JNI 页计数 " + summary);
+            } catch (Exception | AssertionError error) {
+                android.util.Log.e("MSIMEPhase1Test", "JNI 页取证失败 " + error.getClass().getSimpleName());
+            } finally {
+                if (nativeType != null && session != 0) {
+                    try { nativeType.getMethod("destroy", long.class).invoke(null, session); }
+                    catch (ReflectiveOperationException ignored) { /* 释放取证会话。 */ }
+                }
+            }
+        });
+    }
 
     static void run(DeviceSmoke test, JSONObject runtimeOptions) {
         Throwable[] failure = new Throwable[1];

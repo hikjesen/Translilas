@@ -20,12 +20,19 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     private static final String EDITOR = "msime-test-plain";
     private static final String PREFIX = "合成前缀😀";
     private File preferences;
+    private String phase = "all";
+
+    @Override public void onCreate(Bundle arguments) {
+        if (arguments != null) phase = arguments.getString("phase", "all");
+        super.onCreate(arguments);
+    }
 
     @Override protected String successDescription() {
-        return "phase1: protected composition deletion, lifecycle, persisted candidate slider and literal English nine-key";
+        return "phase1 " + phase + ": protected composition deletion, lifecycle, persisted candidate slider and literal English nine-key";
     }
 
     @Override protected void runChecks() throws Exception {
+        check(java.util.List.of("all", "delete", "candidates", "english").contains(phase), "unknown phase1 section");
         File root = getTargetContext().getFilesDir();
         JSONObject options = new JSONObject(new String(Files.readAllBytes(
             new File(root, "runtime-options.json").toPath()), StandardCharsets.UTF_8));
@@ -45,13 +52,19 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
                     new JSONArray().put("quanpin").put("nine_key")).put("selected", "quanpin"));
             publish(preferences, new JSONObject().put("format_version", 1).put("revision", revision + 1)
                 .put("preferences", values).toString().getBytes(StandardCharsets.UTF_8));
-            stage = "installed service rejects stale callbacks and preserves failed choice";
-            Phase1CallbackCheck.run(this, options);
+            if (phase.equals("all") || phase.equals("english")) {
+                stage = "installed service rejects stale callbacks and preserves failed choice";
+                Phase1CallbackCheck.run(this, options);
+            }
             restartIme();
             openEditor();
-            deletionChecks();
-            sliderChecks();
-            englishChecks();
+            if (phase.equals("all") || phase.equals("delete")) deletionChecks();
+            if (phase.equals("all") || phase.equals("candidates")) sliderChecks();
+            if (phase.equals("all") || phase.equals("english")) englishChecks();
+        } catch (Exception | AssertionError error) {
+            failureEvidence();
+            if (phase.equals("candidates")) Phase1CallbackCheck.logNativePage(this, options, preferences);
+            throw error;
         } finally {
             shellDiscard("am start -W -n app.msime.android/app.msime.android.home.HomeActivity");
             if (original == null) Files.deleteIfExists(preferences.toPath());
@@ -212,10 +225,10 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
             setup("");
             tap(key("n"));
             tap(key("i"));
-            awaitAny(describedPrefix("候选 " + value + "："));
+            awaitFreshAny(describedPrefix("候选 " + value + "："));
             check(!presentAny(describedPrefix("候选 " + (value + 1) + "：")), "candidate page exceeded preference");
             tap(key("空格"));
-            await(field(EDITOR).and(node -> node.getText() != null && node.getText().length() > 0
+            await(field(EDITOR).and(node -> !emptyEditor(node)
                 && !equalsText("ni", node.getText())));
             if (value == 6) {
                 stage = "composition defers page size without losing candidate identity";
@@ -228,7 +241,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
                 expect(PREFIX + "你好");
                 tap(key("n"));
                 tap(key("i"));
-                awaitAny(describedPrefix("候选 3："));
+                awaitFreshAny(describedPrefix("候选 3："));
                 check(!presentAny(describedPrefix("候选 4：")), "deferred page size did not apply");
                 deleteGesture("left");
                 expect(PREFIX + "你好");
@@ -339,7 +352,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         tap(key("换行"));
         expect(" 1!\n");
         tap(key("GHI"));
-        tap(described("切换到中文输入"));
+        tap(described("切换到所选输入方案"));
         expect(" 1!\n");
         tap(described("切换到英文输入"));
         check(!presentAny(described("选择英文字母 h")), "mode change retained pending letters");
@@ -365,6 +378,52 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         dropStaleNodes();
         for (var window : automation.getWindows()) if (findAny(window.getRoot(), match) != null) return true;
         return false;
+    }
+
+    /** 设置页和编辑器反复切换后刷新无障碍缓存，等待实际候选节点而不沿用旧子树。 */
+    private AccessibilityNodeInfo awaitFreshAny(Predicate<AccessibilityNodeInfo> match) {
+        long deadline = SystemClock.uptimeMillis() + 15000;
+        do {
+            dropStaleNodes();
+            for (var window : automation.getWindows()) {
+                AccessibilityNodeInfo node = findAny(window.getRoot(), match);
+                if (node != null) return node;
+            }
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("fresh candidate nodes were not observed");
+    }
+
+    /** 只记合成输入的长度/比较结果和候选索引，不输出编辑器内容或词条。 */
+    private void failureEvidence() {
+        try {
+            dropStaleNodes();
+            JSONArray candidates = new JSONArray();
+            JSONObject evidence = new JSONObject().put("phase", phase).put("stage", stage)
+                .put("stored_page_size", storedPageSize()).put("candidates", candidates)
+                .put("next_is_english", presentAny(described("切换到英文输入")))
+                .put("next_is_chinese", presentAny(described("切换到所选输入方案")));
+            for (var window : automation.getWindows()) {
+                AccessibilityNodeInfo editor = findAny(window.getRoot(), field(EDITOR));
+                if (editor != null) evidence.put("editor_length", emptyEditor(editor) ? 0 : editor.getText().length())
+                    .put("editor_is_ni", equalsText("ni", editor.getText()))
+                    .put("editor_focused", editor.isFocused()).put("selection", editor.getTextSelectionStart());
+                candidateEvidence(window.getRoot(), candidates);
+            }
+            android.util.Log.e("MSIMEPhase1Test", "专项失败现场 " + evidence);
+        } catch (Exception ignored) { /* 取证失败不能覆盖原失败。 */ }
+    }
+
+    private void candidateEvidence(AccessibilityNodeInfo node, JSONArray result) throws Exception {
+        if (node == null || result.length() >= 30) return;
+        CharSequence description = node.getContentDescription();
+        if (description != null && description.toString().startsWith("候选 ")) {
+            String label = description.toString();
+            int colon = label.indexOf('：');
+            result.put(new JSONObject().put("index", colon < 0 ? "unknown" : label.substring(0, colon))
+                .put("package", String.valueOf(node.getPackageName())).put("visible", node.isVisibleToUser()));
+        }
+        for (int index = 0; index < node.getChildCount(); index++) candidateEvidence(node.getChild(index), result);
     }
 
     private Rect deleteBounds() {
