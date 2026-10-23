@@ -4241,6 +4241,13 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     /** Drops the composition without writing it. With a Korean Hanja list open the first cancel only closes the list, so this sends as many as KoreanInputPolicy.cancelsToDiscard says; Zhuyin's first cancel likewise only closes its list and Vietnamese's only takes the word back to its raw keys (`cancel_keeps_composition`), so a composition they leave standing takes one more. */
+    /** 待提交内容的共同入口；键盘手势不得据此删除已经上屏的正文。 */
+    boolean hasPendingInput() { return hasEngineComposition(); }
+
+    void discardPendingInput() {
+        if (hasEngineComposition()) discardComposition();
+    }
+
     void discardComposition() {
         boolean keepsComposition = !koreanSchemeActive() && writtenCompositionActive();
         for (int cancels = KoreanInputPolicy.cancelsToDiscard(koreanHanjaListOpen()); cancels > 0; cancels--)
