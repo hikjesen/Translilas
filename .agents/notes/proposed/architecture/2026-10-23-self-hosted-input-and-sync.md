@@ -12,6 +12,8 @@ Status: proposed
 
 本篇只记录拟采用的方向，功能尚未实现。协议、持久化格式、认证和加密方案在对应阶段细化，不以保存规划代替运行时交付。
 
+[第一阶段开发规划](../../../../docs/plans/phase-1-android-input.md)细化删除键触摸与候选数量接入。当前按下即删无法保证无组词左滑不影响已上屏字符，因此拟在手势仲裁后执行单次退格；与按下先删再回滚相比，能避免恢复编辑器正文和焦点变化带来的额外状态。候选数量直接使用既有共享参数与保存链路。
+
 ## Existing decisions
 
 [自建剪贴板中继](../../implemented/feature/2026-10-12-cloud-clipboard-relay.md)部分重叠于剪贴板接入、设备批准和端到端加密，保留并复用；其上限和其他业务仍需扩展。[Android 分词](../../implemented/feature/2026-10-08-android-clipboard-segmentation.md)持有已有拖选与滚动规则，[每页候选数上限](../../implemented/feature/2026-10-10-candidate-page-size-ten.md)持有跨平台参数与宿主能力，均保持各自归属。本方案不覆盖或归档这些决定。

@@ -75,7 +75,7 @@
 
 ## 开发
 
-本仓库的个人服务器改造目标、已确认行为与阶段安排见[个人服务器改造初步规划](docs/plans/self-hosted-roadmap.md)。
+本仓库的个人服务器改造目标、已确认行为与阶段安排见[个人服务器改造初步规划](docs/plans/self-hosted-roadmap.md)；当前实施范围见[第一阶段：Android 删除手势与候选数量](docs/plans/phase-1-android-input.md)。
 
 贡献代码前请阅读 [架构说明](docs/ARCHITECTURE.md)、[贡献指南](.github/CONTRIBUTING.md)、[安全策略](.github/SECURITY.md)、[网络请求与数据流向](PRIVACY.md) 和 [行为准则](.github/CODE_OF_CONDUCT.md)。准备公开源代码或平台构建物时，再阅读 [开源发布清单](docs/open-source-release.md) 和[第三方组件清单](docs/third-party.md)；它们列出第三方通知、资源许可、敏感文件检查和验证边界。各平台宿主的构建、测试与安装细节以对应的 `platforms/<os>/README.md` 为准。制作音效包、音乐包、指令表、特效包、短语表、辅助码表、单词本或符号集，见[插件作者指南](docs/plugins.md)。
 
