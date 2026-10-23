@@ -27,7 +27,8 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
 
     @Override protected void runChecks() throws Exception {
         File root = getTargetContext().getFilesDir();
-        JSONObject options = new JSONObject(Files.readString(new File(root, "runtime-options.json").toPath()));
+        JSONObject options = new JSONObject(new String(Files.readAllBytes(
+            new File(root, "runtime-options.json").toPath()), StandardCharsets.UTF_8));
         File directory = new File(options.getString("preferences_directory")).getCanonicalFile();
         check(directory.toPath().startsWith(root.getCanonicalFile().toPath()), "preferences sandbox");
         preferences = new File(directory, "preferences.json");
@@ -233,7 +234,8 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private int storedPageSize() throws Exception {
-        return new JSONObject(Files.readString(preferences.toPath())).getJSONObject("preferences").getInt("candidate_page_size");
+        return new JSONObject(new String(Files.readAllBytes(preferences.toPath()), StandardCharsets.UTF_8))
+            .getJSONObject("preferences").getInt("candidate_page_size");
     }
 
     private void putPreference(String key, Object value) throws Exception {

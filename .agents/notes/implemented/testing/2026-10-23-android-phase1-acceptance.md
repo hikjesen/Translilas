@@ -47,3 +47,5 @@ GitHub Actions 已在 `914bd7c` 与 `a2a204e` 上通过宿主检查、252 项 JV
 日志另存小型产物，与 APK 包均以提交号命名、保留七天。完整包约 155 MB，超过当前文件下载工具的 32 MiB 上限；单独的日志包使下一次失败可直接定位，不再为读取旧日志临时启动提取作业。
 
 `5d05d7a` 已再次通过完整宿主检查、六个版本 Java 编译与 API lint。仅设备夹具变化时，仍运行 check-host 以编译设备源码及验证宿主契约，按父提交成功记录复用没有变化的产品 Java/API lint。夹具按 isShowingHintText 判空：空 EditText 的无障碍 text 会包含提示语，不能与空串直接比较。
+
+`f556a1e` 完成 full 双 ABI 构建、原生缓存保存、API 35 启动与首次词库准备。专项入口随后因 Files.readString(Path) 的 NoSuchMethodError 崩溃，尚未进入功能检查；独立日志包已取得实际 crash 证据。夹具统一改用 Files.readAllBytes 与显式 UTF-8，沿用已有设备套件的兼容读取方式；不改变产品代码。
