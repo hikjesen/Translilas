@@ -32,7 +32,8 @@ final class Phase1CallbackCheck {
                 character.invoke(null, session, (int) 'n', false);
                 JSONObject view = value(character.invoke(null, session, (int) 'i', false)).getJSONObject("view");
                 JSONObject summary = new JSONObject();
-                for (String key : view.keySet()) {
+                for (java.util.Iterator<String> keys = view.keys(); keys.hasNext();) {
+                    String key = keys.next();
                     Object item = view.get(key);
                     if (item instanceof org.json.JSONArray array) summary.put(key + "_count", array.length());
                     else if (item instanceof Number || item instanceof Boolean) summary.put(key, item);

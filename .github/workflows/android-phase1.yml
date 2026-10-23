@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.scope.outputs.source }}
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
       - name: 复用同一提交已通过的宿主检查
         id: coverage
@@ -108,14 +108,18 @@ jobs:
               if [[ "$covered" =~ [1-9] ]]; then echo "复用宿主检查：$source_parent，Android 编译输入未变化"; fi
             fi
             # 仅调整设备夹具时，重新编译夹具与运行宿主契约，复用未变产品的 Java/API lint。
-            if [[ ! "$covered" =~ [1-9] ]] && ! git diff --name-only HEAD^ HEAD | grep -Eqv '(^platforms/android/tests/|^\.github/workflows/android-phase1.yml$|\.md$)'; then
-              source_parent=$(git rev-parse HEAD^)
-              java_verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$source_parent/check-runs" --paginate \
-                --jq '[.check_runs[] | select((.name == "Android host" or .name == "Android phase1 host") and .conclusion == "success")] | length')
-              if [[ "$java_verified" =~ [1-9] ]]; then
-                java_covered=true
-                echo "复用 Java 编译与 API lint：$source_parent，Android 产品编译输入未变化；夹具重新检查"
-              fi
+            if [[ ! "$covered" =~ [1-9] ]]; then
+              # 夹具编译失败不能抹掉此前未变产品的成功证据；遇到产品输入差异就停止回溯。
+              for source_parent in $(git rev-list --max-count=6 HEAD^); do
+                if git diff --name-only "$source_parent" HEAD | grep -Eqv '(^platforms/android/tests/|^\.github/workflows/android-phase1.yml$|\.md$)'; then break; fi
+                java_verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$source_parent/check-runs" --paginate \
+                  --jq '[.check_runs[] | select((.name == "Android host" or .name == "Android phase1 host") and .conclusion == "success")] | length')
+                if [[ "$java_verified" =~ [1-9] ]]; then
+                  java_covered=true
+                  echo "复用 Java 编译与 API lint：$source_parent，Android 产品编译输入未变化；夹具重新检查"
+                  break
+                fi
+              done
             fi
           fi
           if [[ "$covered" =~ [1-9] ]]; then echo 'covered=true' >> "$GITHUB_OUTPUT"; else echo 'covered=false' >> "$GITHUB_OUTPUT"; fi

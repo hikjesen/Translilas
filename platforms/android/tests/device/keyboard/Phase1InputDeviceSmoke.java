@@ -28,7 +28,12 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     @Override protected String successDescription() {
-        return "phase1 " + phase + ": protected composition deletion, lifecycle, persisted candidate slider and literal English nine-key";
+        return "phase1 " + phase + ": " + switch (phase) {
+            case "delete" -> "protected composition deletion and lifecycle";
+            case "candidates" -> "persisted slider, real paging and deferred changes";
+            case "english" -> "literal nine-key, case, boundaries and stale callbacks";
+            default -> "deletion, candidate slider and literal English nine-key";
+        };
     }
 
     @Override protected void runChecks() throws Exception {
