@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   scope:
-    if: ${{ !github.event.pull_request.draft && github.head_ref == 'feat/android-phase1-local-input' }}
+    if: ${{ !github.event.pull_request.draft && (github.head_ref == 'feat/android-phase1-local-input' || github.head_ref == 'fix/chinese-nine-key-literals') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
