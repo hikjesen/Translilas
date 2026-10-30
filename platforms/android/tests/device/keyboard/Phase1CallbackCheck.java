@@ -76,13 +76,15 @@ final class Phase1CallbackCheck {
                 JSONObject focused = value(nativeType.getMethod("focus", long.class, boolean.class).invoke(null, session, true));
                 field(type, "session").setLong(service, session);
                 field(type, "view").set(service, focused.getJSONObject("view"));
-                field(type, "dedicatedEnglish").setBoolean(service, true);
+                field(type, "dedicatedEnglish").setBoolean(service, false);
                 field(type, "selectedScheme").set(service,
                     loader.loadClass("app.msime.android.KeyboardScheme").getField("JAPANESE_NINE_KEY").get(null));
                 check(!(Boolean) method(type, "englishNineKeyActive").invoke(service),
-                    "other layouts retain existing English behavior");
+                    "literal selector belongs only to Chinese full-pinyin nine-key");
                 field(type, "selectedScheme").set(service,
                     loader.loadClass("app.msime.android.KeyboardScheme").getField("QUANPIN_NINE_KEY").get(null));
+                check((Boolean) method(type, "englishNineKeyActive").invoke(service),
+                    "Chinese nine-key enables literal choices");
                 field(type, "currentDocumentIdentifier").setLong(service, 71);
                 int[] calls = new int[2];
                 boolean[] reject = {true};
@@ -91,8 +93,7 @@ final class Phase1CallbackCheck {
                 Object rows = field(type, "imeLetterRows").get(service);
                 method(rows.getClass(), "rebuildKeyRows").invoke(rows);
                 Object state = field(type, "englishNineKey").get(service);
-                Object letterCase = field(type, "letterCase").get(service);
-                letterCase.getClass().getMethod("toggle", long.class).invoke(letterCase, 1000L);
+
                 Method open = method(type, "openEnglishNineKey", int.class);
                 Method choose = method(type, "chooseEnglishNineKey", long.class, int.class);
                 Method letters = method(type, "englishNineKeyLetters");
@@ -100,9 +101,9 @@ final class Phase1CallbackCheck {
                 long old = generation(state);
                 choose.invoke(service, old, 1);
                 check(calls[0] == 1 && calls[1] == 0, "failed commit is attempted once");
-                check("GHI".equals(letters.invoke(service)), "failed choice and one-shot Shift survive");
+                check("ghi".equals(letters.invoke(service)), "failed choice remains pending");
                 method(type, "render").invoke(service);
-                check("GHI".equals(letters.invoke(service)), "ordinary refresh keeps pending choice");
+                check("ghi".equals(letters.invoke(service)), "ordinary refresh keeps pending choice");
                 open.invoke(service, 2);
                 choose.invoke(service, old, 1);
                 check(calls[0] == 1, "old group callback must not write");
@@ -119,8 +120,9 @@ final class Phase1CallbackCheck {
                 choose.invoke(service, generation(state), 1);
                 check(calls[0] == 2 && calls[1] == 1, "fresh choice commits exactly once");
                 check("".equals(letters.invoke(service)), "successful choice clears pending group");
-                check(!(Boolean) letterCase.getClass().getMethod("usesUppercase").invoke(letterCase),
-                    "successful choice consumes one-shot Shift");
+                field(type, "dedicatedEnglish").setBoolean(service, true);
+                check(!(Boolean) method(type, "englishNineKeyActive").invoke(service),
+                    "English mode returns to 26-key direct input");
             } catch (Exception | AssertionError error) {
                 failure[0] = error;
                 android.util.Log.e("MSIMEPhase1Test", "隔离回调专项失败", error);
