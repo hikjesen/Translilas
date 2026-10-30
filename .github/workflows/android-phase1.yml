@@ -29,23 +29,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: scope
-        env:
-          BEFORE: ${{ github.event.before }}
-          EVENT_ACTION: ${{ github.event.action }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          changed=true
-          verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)/check-runs" --paginate \
-            --jq '[.check_runs[] | select(.name == "Android phase1 full APK and API 35" and .conclusion == "success")] | length')
-          if [[ "$verified" =~ [1-9] ]]; then changed=false; fi
-          if [[ "$EVENT_ACTION" == synchronize && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BEFORE"; then
-            if ! git diff --name-only "$BEFORE" HEAD | grep -Eq '^(platforms/android/|resources/|Cargo.lock$|rust-toolchain.toml$|\.github/workflows/android-phase1.yml$)'; then
-              changed=false
-            fi
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
   superseded:
     name: 清理本阶段旧验收
