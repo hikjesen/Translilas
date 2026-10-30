@@ -590,7 +590,6 @@ final class ImeLetterRows {
      * <p>不重建是 #6997 第 5 项的修法：重建会先 `removeAllViews` 再建新键，新键在下一次布局之前宽高都是 0，这段时间里落下的按压找不到键被整个丢掉；按在旧键上的手指也会因为旧键被摘下而收不到抬起。大小写只改键面，不改键的个数和位置，所以原来的键可以留着。
      */
     void refreshLetterCase() {
-        if (s.imeLayoutRows.refreshEnglishNineKeyCase()) return;
         if (!relabelLetterCase()) rebuildKeyRows();
     }
 
