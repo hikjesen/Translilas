@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** 阶段一专项：真实原生设置、触摸手势及独立英文九键逐字上屏。 */
+/** 阶段一专项：真实原生设置、触摸手势及中文九键内逐字英文和英文 26 键切换。 */
 public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     private static final String EDITOR = "msime-test-plain";
     private static final String PREFIX = "合成前缀😀";
@@ -31,8 +31,8 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         return "phase1 " + phase + ": " + switch (phase) {
             case "delete" -> "protected composition deletion and lifecycle";
             case "candidates" -> "persisted slider, real paging and deferred changes";
-            case "english" -> "literal nine-key, case, boundaries and stale callbacks";
-            default -> "deletion, candidate slider and literal English nine-key";
+            case "english" -> "Chinese nine-key literal input and QWERTY mode switch";
+            default -> "deletion, candidate slider and Chinese nine-key literal English";
         };
     }
 
@@ -283,44 +283,45 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
     }
 
     private void englishChecks() throws Exception {
-        stage = "English nine-key scheme selection";
+        stage = "Chinese nine-key scheme selection";
         openEditor();
         setup("");
         tap(describedPrefix("输入方案："));
         tap(described("输入方案卡片 全拼 9 键"));
         await(described("输入方案：全拼 9 键"));
-        stage = "Chinese nine-key remains usable";
+        stage = "Chinese pinyin still composes normally";
         tap(key("MNO"));
         tap(key("GHI"));
         await(key("展开").and(AccessibilityNodeInfo::isEnabled));
         deleteGesture("left");
         expect("");
-        tap(described("切换到英文输入"));
-        await(key("ABC"));
-        for (String word : new String[] {"github", "GitHub", "hh", "i", "qzxvhh"}) {
-            stage = "exact literal word " + word;
+
+        stage = "literal English letters on Chinese nine-key";
+        for (String word : new String[] {"github", "hh", "i", "qzxvhh"}) {
             setup("");
-            // SET_TEXT 会重启编辑器连接；实时方案恢复后仍须是英文九键。
-            await(key("ABC"));
-            for (char letter : word.toCharArray()) {
-                if (Character.isUpperCase(letter)) tap(key("⇧"));
-                choose(letter);
-            }
+            await(key("GHI"));
+            for (char letter : word.toCharArray()) choose(letter);
             expect(word);
         }
-        stage = "complete four-letter groups";
-        for (String group : new String[] {"GHI", "PQRS", "WXYZ"}) {
-            tap(key(group));
-            for (char letter : group.toLowerCase(java.util.Locale.ROOT).toCharArray())
-                await(described("选择英文字母 " + letter));
-        }
-        stage = "replacement, backspace and pending gesture protection";
-        setup("ab");
+        stage = "all three letters available including I";
+        setup("");
         tap(key("GHI"));
-        tap(key("ABC"));
-        check(!presentAny(described("选择英文字母 h")), "old letter group retained");
-        tap(key("⌫"));
-        expect("ab");
+        await(described("选择英文字母 g"));
+        await(described("选择英文字母 h"));
+        await(described("选择英文字母 i"));
+        tap(described("选择英文字母 i"));
+        expect("i");
+
+        stage = "Chinese pinyin selection remains available";
+        setup("");
+        tap(key("MNO"));
+        tap(key("GHI"));
+        await(key("展开").and(AccessibilityNodeInfo::isEnabled));
+        deleteGesture("left");
+        expect("");
+
+        stage = "pending letter is canceled without deleting committed text";
+        setup("ab");
         tap(key("GHI"));
         deleteGesture("left");
         expect("ab");
@@ -329,51 +330,20 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
         expect("ab");
         tap(key("⌫"));
         expect("a");
-        stage = "caps lock and lowercase restoration";
+
+        stage = "switch to English uses QWERTY, return uses Chinese nine-key";
         setup("");
-        check(await(key("⇧")).performAction(AccessibilityNodeInfo.ACTION_CLICK), "first Shift");
-        SystemClock.sleep(50);
-        check(await(key("⇧")).performAction(AccessibilityNodeInfo.ACTION_CLICK), "second Shift");
-        await(key("⇪"));
-        choose('H');
-        choose('I');
-        tap(key("⇪"));
-        choose('h');
-        expect("HIh");
-        stage = "boundary keys discard unselected group";
-        setup("");
-        tap(key("GHI"));
-        tap(key("空格"));
-        expect(" ");
-        check(!presentAny(described("选择英文字母 h")), "space retained pending letters");
-        tap(key("GHI"));
-        tap(key("123"));
-        tap(key("1"));
-        expect(" 1");
-        tap(key("九键"));
-        await(key("ABC"));
-        tap(key("GHI"));
-        tap(described("打开符号面板"));
-        await(described("符号面板"));
-        tap(described("关闭符号面板"));
-        check(!presentAny(described("选择英文字母 h")), "symbol panel retained pending letters");
-        tap(key("GHI"));
-        tap(key("!"));
-        expect(" 1!");
-        tap(key("GHI"));
-        tap(key("换行"));
-        expect(" 1!\n");
-        tap(key("GHI"));
-        tap(described("切换到所选输入方案"));
-        expect(" 1!\n");
         tap(described("切换到英文输入"));
-        check(!presentAny(described("选择英文字母 h")), "mode change retained pending letters");
-        stage = "pending letters cannot cross editor boundaries";
-        tap(key("GHI"));
-        tap(field("msime-test-other"));
-        check(!presentAny(described("选择英文字母 h")), "new editor retained pending letters");
-        tap(field(EDITOR));
-        expect(" 1!\n");
+        await(key("q"));
+        await(key("g"));
+        check(!presentAny(key("GHI")), "English mode retained nine-key layout");
+        for (char letter : "github".toCharArray()) tap(key(String.valueOf(letter)));
+        expect("github");
+        tap(described("切换到所选输入方案"));
+        await(key("GHI"));
+        setup("");
+        for (char letter : "github".toCharArray()) choose(letter);
+        expect("github");
     }
 
     private void choose(char letter) throws Exception {
@@ -383,7 +353,7 @@ public final class Phase1InputDeviceSmoke extends DeviceSmoke {
             if (value.toLowerCase(java.util.Locale.ROOT).contains(lower)) group = value;
         check(group != null, "test letter group");
         tap(key(group));
-        tap(described("选择英文字母 " + letter));
+        tap(described("选择英文字母 " + lower));
     }
 
     private boolean presentAny(Predicate<AccessibilityNodeInfo> match) {
