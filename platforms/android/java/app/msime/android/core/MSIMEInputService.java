@@ -5142,6 +5142,43 @@ public final class MSIMEInputService extends InputMethodService {
         }
         // 用户自己移了光标（或应用改了文字），之前补上的后半个不再是「下一个要跨过的」。
         if (!ownEcho && selectionChanged) pairedPunctuationStack.clear();
+        if (!ownEcho && selectionChanged && session != 0 && view != null
+                && connection != null && !editorCompositionSuppressed
+                && CompositionCaretPolicy.editable(InputViewValuePolicy.scheme(view, -1),
+                    InputViewValuePolicy.textOr(view, "local_mode", "none"),
+                    dedicatedEnglish, InputViewValuePolicy.editingText(view))) {
+            String editing = InputViewValuePolicy.editingText(view);
+            String inline = composingText(view, editing, true);
+            InlineCompositionCaretPolicy.Target target = InlineCompositionCaretPolicy.target(
+                oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd,
+                inline, editing, InputViewValuePolicy.textOr(view, "phrase_prefix", ""));
+            if (target != null) {
+                boolean valid = true;
+                if (target.restoreRegion()) {
+                    try {
+                        CharSequence before = connection.getTextBeforeCursor(newStart - target.start(), 0);
+                        CharSequence after = connection.getTextAfterCursor(target.end() - newStart, 0);
+                        valid = InlineCompositionCaretPolicy.matchesText(target, inline, before, after, newStart)
+                            && connection.setComposingRegion(target.start(), target.end());
+                    } catch (RuntimeException disconnected) {
+                        valid = false;
+                    }
+                }
+                if (valid) {
+                    int current = InputViewValuePolicy.integer(view, "caret_position", editing.length());
+                    int[] moves = CompositionCaretPolicy.moves(current, target.caret(), editing.length());
+                    if (moves.length > 0) {
+                        try {
+                            String answer = null;
+                            for (int step = 0; step < moves[1]; step++)
+                                answer = NativeClient.command(session, moves[0]);
+                            if (answer != null) apply(answer);
+                        } catch (JSONException | LinkageError error) { fail(error); }
+                    }
+                    return;
+                }
+            }
+        }
         if (!ownEcho && session != 0 && view != null && !InputViewValuePolicy.editingText(view).isEmpty()
                 && (newStart != composingEnd || newEnd != composingEnd)) {
             // Don't apply an empty composition over the editor's newly moved selection.
