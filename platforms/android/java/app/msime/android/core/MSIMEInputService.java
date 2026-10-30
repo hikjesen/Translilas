@@ -2907,7 +2907,7 @@ public final class MSIMEInputService extends InputMethodService {
         if (characterWidthChanged) applyCharacterWidth(nextFullWidthPreference);
         if (punctuationChanged) applyChinesePunctuation(nextChinesePunctuation);
         // A Shift latched on the Korean keycaps means a double consonant, so it must not outlive the surface it was set on.
-        if (rebuildLayout || (!englishNineKeyActive() && !KeyboardLayout.carriesLetterCase(displayedTouchLayout(view))))
+        if (rebuildLayout || !KeyboardLayout.carriesLetterCase(displayedTouchLayout(view)))
             letterCase.reset();
         if (rebuildLayout) imeLetterRows.rebuildKeyRows();
         else if (geometryChanged) imeStyler.applyKeyboardGeometry();
@@ -2943,7 +2943,7 @@ public final class MSIMEInputService extends InputMethodService {
         imeNineKeyQuickPunctuation.clear();
         imeDebugOverlay.showDiagnostic(result.isNull("diagnostic") ? null
             : result.optString("diagnostic", ""));
-        if (rebuildLayout || (!englishNineKeyActive() && !KeyboardLayout.carriesLetterCase(displayedTouchLayout(view))))
+        if (rebuildLayout || !KeyboardLayout.carriesLetterCase(displayedTouchLayout(view)))
             letterCase.reset();
         if (rebuildLayout) imeLetterRows.rebuildKeyRows();
         if (!renderingSuppressed) render();
@@ -2999,8 +2999,10 @@ public final class MSIMEInputService extends InputMethodService {
             selectionStart, selectionEnd);
     }
 
+    /** 中文全拼九键可直接选字面英文字母；专用英文模式始终使用标准 26 键。 */
     boolean englishNineKeyActive() {
-        return dedicatedEnglish && displayedTouchLayout(view) == QUANPIN_NINE_KEY_LAYOUT;
+        return !dedicatedEnglish && selectedScheme == KeyboardScheme.QUANPIN_NINE_KEY
+            && displayedTouchLayout(view) == QUANPIN_NINE_KEY_LAYOUT && !nineKeyShuangpinGrid(view);
     }
 
     String englishNineKeyLetters() {
@@ -3015,18 +3017,18 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     void chooseEnglishNineKey(long generation, int index) {
-        if (!englishNineKeyActive()) return;
-        int choice = englishNineKey.choice(generation, index, letterCase.usesUppercase(),
-            connection, currentDocumentIdentifier);
-        if (choice < 0 || !commitText(String.valueOf((char) choice))) return;
-        englishNineKey.committed(generation);
-        if (letterCase.consumeLetter()) imeLetterRows.refreshLetterCase();
-        render();
+        chooseEnglishNineKey(generation, index, false);
     }
 
-    void toggleEnglishNineKeyCase() {
-        letterCase.toggle(SystemClock.uptimeMillis());
-        imeLetterRows.refreshLetterCase();
+    /** 点选中文九键侧栏里的字面字母：撤销本次数字产生的拼音预编辑，再上屏一个真实字符。 */
+    void chooseEnglishNineKey(long generation, int index, boolean uppercase) {
+        if (!englishNineKeyActive()) return;
+        int choice = englishNineKey.choice(generation, index, uppercase,
+            connection, currentDocumentIdentifier);
+        if (choice < 0) return;
+        if (hasEngineComposition()) discardComposition();
+        if (hasEngineComposition() || !commitText(String.valueOf((char) choice))) return;
+        englishNineKey.committed(generation);
         render();
     }
 
@@ -3037,7 +3039,7 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     private boolean directEnglishActive() {
-        return dedicatedEnglish && !englishNineKeyActive();
+        return dedicatedEnglish;
     }
 
     private boolean englishSuggestionsActive() {
@@ -4122,7 +4124,6 @@ public final class MSIMEInputService extends InputMethodService {
         if (connection == null || value < 32 || value > 126) return;
         if (englishSuggestionsActive() && " ,.!?:;".indexOf(value) >= 0
                 && commitEnglishBoundary((char) value)) return;
-        if (englishNineKeyActive() && session != 0) command(2);
         commitText(fullWidthOutput(String.valueOf((char) value)));
         if (directEnglishActive()) refreshEnglishSuggestions();
     }
@@ -4362,12 +4363,8 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     int displayedTouchLayout(JSONObject value) {
-        if (dedicatedEnglish) {
-            boolean nineKey = selectedScheme == KeyboardScheme.QUANPIN_NINE_KEY;
-            if (selectedScheme == null && value == null)
-                nineKey = touchLayoutHint() == QUANPIN_NINE_KEY_LAYOUT;
-            return nineKey ? QUANPIN_NINE_KEY_LAYOUT : STANDARD_TOUCH_LAYOUT;
-        }
+        // 中文九键的触屏形态只属于中文输入；英文键盘固定采用 QWERTY 26 键。
+        if (dedicatedEnglish) return STANDARD_TOUCH_LAYOUT;
         if (value == null) return touchLayoutHint();
         int layout = touchLayout(value);
         rememberTouchLayout(layout);
