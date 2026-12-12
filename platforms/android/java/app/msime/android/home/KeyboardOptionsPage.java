@@ -94,6 +94,15 @@ public class KeyboardOptionsPage extends ReloadingDetailPage {
         KeyboardScheme current = SchemePreferences.storedScheme(preferences, edition);
 
         GroupCard layout = GroupCard.add(sectionColumn(target, "布局"), "布局");
+        int storedPageSize = NumberPolicy.strictInt(preferences, "candidate_page_size", 6);
+        int pageSize = storedPageSize >= 1 && storedPageSize <= 10 ? storedPageSize : 6;
+        String pageSizeNote = pageSize < 3
+            ? "当前为 " + pageSize + " 个；调整后可选择 3–10 个，未调整时保留原值"
+            : "决定候选分页数量；一行放不下时可以滚动查看";
+        layout.slider("每页候选数量", pageSizeNote, 3, 10, 1, Math.max(3, pageSize),
+            value -> value + " 个", value -> {
+                if (value != pageSize) savePreference("candidate_page_size", value);
+            });
         layout.toggle("英文自动大写", "按输入框要求自动大写句首、单词首字母或全部字母；默认关闭，需要大写时按 Shift",
             settings.bool(AndroidLocalSettings.AUTO_CAPITALIZATION),
             checked -> saveLocalSetting(AndroidLocalSettings.AUTO_CAPITALIZATION, checked));

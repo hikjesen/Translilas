@@ -366,6 +366,14 @@ final class ImeLayoutRows {
         return drawn && !s.nineKeyShuangpinFaces().equals(builtShuangpinFaces);
     }
 
+    /** 中文拼音九键保留引擎组字，同时只在空闲起始键开放字面英文字母侧栏。 */
+    private void pressPinyinNineKey(NineKeyLayout.Key key) {
+        boolean offerLiterals = s.englishNineKeyActive() && !s.hasEngineComposition();
+        s.englishNineKey.cancel();
+        s.character(key.input());
+        if (offerLiterals) s.openEnglishNineKey(key.digit());
+    }
+
     void rebuildNineKeyRows() {
         dismissNineKeyHoldOptions();
         LinearLayout container = LayoutPolicy.row(s);
@@ -403,7 +411,7 @@ final class ImeLayoutRows {
                     NineKeyLayout.face(key, digits, composing), description,
                     digits ? () -> commitNineKeyLiteral(NineKeyLayout.digitInput(key))
                         : NineKeyLayout.offersPunctuation(key, false) ? () -> symbolKey(key)
-                        : () -> s.character(key.input()));
+                        : () -> pressPinyinNineKey(key));
                 KeyboardTypographyPolicy.setFittedKeyTextSize(keyButton, 14,
                     digits ? 22 : KeyboardTypographyPolicy.NINE_KEY_LABEL_TEXT_SP);
                 if (NineKeyLayout.offersPunctuation(key, digits)) s.nineKeySymbolKey = keyButton;
@@ -433,6 +441,10 @@ final class ImeLayoutRows {
 
         LinearLayout actions = LayoutPolicy.column(s);
         Runnable deleteAction = borrowed ? s::deleteFromHandwriting : () -> {
+            if (s.englishNineKey.pending()) {
+                s.discardPendingInput();
+                return;
+            }
             if (s.connection != null && !s.command(0)) s.deleteCodePointBeforeCursor();
         };
         Button delete = s.keyId(s.backspaceKey(deleteAction), "Backspace");
@@ -455,6 +467,7 @@ final class ImeLayoutRows {
         }
         // 重输：组字时丢掉整串数字和选过的拼音，和搜狗、讯飞九键右列的「重输」在同一个位置。这一格曾经改成「拆分」、重输挪到长按 ⌫，用户照习惯按这里清空却得到一个音节分界，长按 ⌫ 也没人知道；拆分现在是组字时的 1 键「分词」（symbolKey）。长按 ⌫ 清空照旧保留。没在组字时什么也不发生。
         Button rewrite = s.keyboardKey("重输", "重新输入拼音", () -> {
+            s.cancelEnglishNineKeyPending();
             if (s.hasEngineComposition()) s.discardComposition();
         });
         KeyboardTypographyPolicy.setKeyTextSize(rewrite, KeyboardTypographyPolicy.NINE_KEY_ACTION_TEXT_SP);
@@ -758,6 +771,7 @@ final class ImeLayoutRows {
      * 拼音九键的 1 键：组字时是「分词」，把 ' 送给引擎，在已打的数字末尾定一个音节分界，只定在哪里断、不定是哪个拼音：94 分词 26 仍可以是 xi'an（西安）或 yi'an，但不再是 xian（先）；读音栏显示成 94'26，⌫ 先删分界再删数字。没在组字时是「@#」，把当前模式的常用标点放进候选条（{@link ImeNineKeyQuickPunctuation}），符号面板改从底行最左边的 符 打开。
      */
     private void symbolKey(NineKeyLayout.Key key) {
+        s.cancelEnglishNineKeyPending();
         if (NineKeyLayout.separatesSyllables(key, false, s.hasEngineComposition())) {
             s.character('\'', false);
         } else {
@@ -1343,7 +1357,10 @@ final class ImeLayoutRows {
                 || CandidateGlossPolicy.strictOr(s.view.opt("session"), Long.MIN_VALUE) != session
                 || CandidateGlossPolicy.strictOr(s.view.opt("generation"), Long.MIN_VALUE) != generation)
             return;
-        try { s.apply(NativeClient.chooseNineKeySpelling(s.session, generation, index)); }
+        try {
+            s.englishNineKey.cancel();
+            s.apply(NativeClient.chooseNineKeySpelling(s.session, generation, index));
+        }
         catch (JSONException | LinkageError error) { s.fail(error); }
     }
 
@@ -1390,7 +1407,21 @@ final class ImeLayoutRows {
         // 注音 9 键的选择条列出当前要钉住的那个音节的各个读音（ㄋㄧˇ、ㄌㄧˇ），拼音九键的列出拼音。
         boolean zhuyin = layout == KeyboardLayout.ZHUYIN_NINE_KEY_LAYOUT;
         boolean fourteenKey = layout == MSIMEInputService.FOURTEEN_KEY_LAYOUT;
-        Spellings spellings = Spellings.of(s.view);
+        // 字面字母与原生拼音选择共存：前面的「英g」会直接上屏 g，
+        // 下面保留原生的 G/H 声母筛选及多音节拼音选择。
+        Spellings nativeSpellings = Spellings.of(s.view);
+        String letters = s.englishNineKeyLetters();
+        int literalCount = letters.length();
+        java.util.List<String> values = new java.util.ArrayList<>();
+        java.util.List<Integer> indices = new java.util.ArrayList<>();
+        for (int index = 0; index < literalCount; index++) {
+            values.add(String.valueOf(letters.charAt(index)));
+            indices.add(index);
+        }
+        values.addAll(nativeSpellings.values());
+        indices.addAll(nativeSpellings.indices());
+        Spellings spellings = new Spellings(literalCount > 0
+            ? s.englishNineKey.generation() : nativeSpellings.generation(), values, indices);
         boolean visible = !suppressed && s.keyboardLayer == KeyboardLayout.Layer.LETTERS
             && (MSIMEInputService.drawsKeyGrid(layout) || zhuyin)
             && !spellings.values().isEmpty();
@@ -1401,8 +1432,8 @@ final class ImeLayoutRows {
             if (visible) ViewPolicy.setInvisible(nineKeyPunctuation);
             else ViewPolicy.show(nineKeyPunctuation);
         }
-        s.nineKeySpellingScroll.setContentDescription(zhuyin ? "注音读音选择"
-            : fourteenKey ? "14 键拼音选择" : "九键拼音选择");
+        s.nineKeySpellingScroll.setContentDescription(literalCount > 0 ? "中文九键英文字母与拼音选择"
+            : zhuyin ? "注音读音选择" : fourteenKey ? "14 键拼音选择" : "九键拼音选择");
         if (!visible) {
             s.nineKeySpellingIndices = java.util.List.of();
             s.nineKeySpellingGeneration = -1;
@@ -1445,8 +1476,24 @@ final class ImeLayoutRows {
             else ViewPolicy.hide(key);
             if (slotVisible) {
                 String spelling = values.get(slot);
-                key.setText(spelling);
-                key.setContentDescription(NineKeyPanelPolicy.spellingDescription(spelling, zhuyin));
+                boolean literal = slot < literalCount;
+                key.setText(literal ? "英" + spelling : spelling);
+                key.setContentDescription(literal ? "选择英文字母 " + spelling
+                    : NineKeyPanelPolicy.spellingDescription(spelling, zhuyin));
+                long generation = literal ? s.englishNineKey.generation() : nativeSpellings.generation();
+                long session = s.session;
+                int index = spellings.indices().get(slot);
+                s.bindCountedAction(key, literal
+                    ? () -> s.chooseEnglishNineKey(generation, index)
+                    : () -> chooseNineKeySpelling(session, generation, index));
+                if (literal) {
+                    key.setOnLongClickListener(ignored -> {
+                        s.imeKeyFeedback.playFeedback(key);
+                        s.countKey(key);
+                        s.chooseEnglishNineKey(generation, index, true);
+                        return true;
+                    });
+                } else key.setOnLongClickListener(null);
             }
         }
     }

@@ -499,6 +499,7 @@ public final class MSIMEInputService extends InputMethodService {
     Runnable diagnosticDismissTask;
     final EnglishLetterCaseState letterCase = new EnglishLetterCaseState();
     boolean dedicatedEnglish;
+    final EnglishNineKeyState englishNineKey = new EnglishNineKeyState();
     private boolean temporaryEnglishShift;
     /** 方案异步保存完成前暂不绘制中间的中文视图。 */
     private boolean renderingSuppressed;
@@ -543,6 +544,8 @@ public final class MSIMEInputService extends InputMethodService {
     boolean traditionalChineseOutput;
     int editorInputType;
     private long currentDocumentIdentifier;
+
+    long editorDocumentIdentifier() { return currentDocumentIdentifier; }
     private long nextDocumentIdentifier = 1;
     private final KeyboardInputContext inputContext = new KeyboardInputContext();
     KeyboardLayout.Layer keyboardLayer = KeyboardLayout.Layer.LETTERS;
@@ -1353,6 +1356,7 @@ public final class MSIMEInputService extends InputMethodService {
 
     /** 完整符号对是用户明确选择的模板，不受自动补半个的开关影响；分两次写入，让光标停在中间。 */
     boolean commitLiteralText(String text) {
+        cancelEnglishNineKeyPending();
         String closing = PairedPunctuationPolicy.literalPairClosing(text);
         if (closing == null) return commitText(text);
         TypingSource source = typingSource();
@@ -1488,6 +1492,7 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        englishNineKey.cancel();
         cancelPendingCompositionMarkerLoss();
         super.onStartInput(info, restarting);
         cancelInputViewRefresh();
@@ -1753,6 +1758,7 @@ public final class MSIMEInputService extends InputMethodService {
 
     /** Match Apple's viewWillDisappear boundary while keeping the editor session alive. */
     private void finishInputViewPresentation() {
+        englishNineKey.cancel();
         // 键盘收起就停掉键盘内的语音识别：聆听面板挂在已隐藏的窗口上不会被移除，录音（豆包还在往云端推流）会一直持续到上限。
         imeVoiceEntry.cancel();
         imeLetterRows.cancelBackspaceRepeat();
@@ -1975,6 +1981,7 @@ public final class MSIMEInputService extends InputMethodService {
 
     /** 停止并重启输入会话时保留已打开的功能菜单，避免隐私开关切换时闪退式收起再弹出。 */
     private void stop(boolean finish, boolean keepMoreTools) {
+        englishNineKey.cancel();
         pendingEngineStartup = -1;
         // Rebuilding the Engine (including an in-place privacy-mode restart) invalidates any
         // clipboard image copy still running on the worker. Its completion must not submit an
@@ -2853,15 +2860,17 @@ public final class MSIMEInputService extends InputMethodService {
         imeModeScope = nextImeModeScope;
         liveInputModePreferencesLoaded = true;
         JSONObject nextView = result.getJSONObject("view");
-        // 引号与方头括号样式变了也重建键行：符号键、字母提示和 123 层的键面都跟着它画。
-        boolean rebuildLayout = displayedTouchLayout(view) != displayedTouchLayout(nextView)
-            || japaneseEmojiKeyChanged
-            || !InputViewValuePolicy.punctuationMarks(view).equals(
-                InputViewValuePolicy.punctuationMarks(nextView));
         enabledSchemes = nextSchemeConfiguration.enabled();
         visibleSchemes = nextSchemeConfiguration.visible();
         selectedScheme = nextSchemeConfiguration.selected();
         rememberChineseScheme();
+        // 英文键面取决于已选方案：先采用实时选择，再与已经画出的键面比较。
+        // 连接重启先读出厂副本时可能暂画 26 键，实时九键选择到达后仍须恢复九宫格。
+        // 引号与方头括号样式变化也要更新符号键、角标与数字层。
+        boolean rebuildLayout = imeLetterRows.drawnTouchLayout() != displayedTouchLayout(nextView)
+            || japaneseEmojiKeyChanged
+            || !InputViewValuePolicy.punctuationMarks(view).equals(
+                InputViewValuePolicy.punctuationMarks(nextView));
         preferencesSnapshot = accepted;
         if (!clipboardHistoryEnabled && clipboardHistory != null) {
             clipboardHistory.clearQuietly();
@@ -2990,12 +2999,47 @@ public final class MSIMEInputService extends InputMethodService {
             selectionStart, selectionEnd);
     }
 
-    private boolean englishNineKeyActive() {
-        return dedicatedEnglish && displayedTouchLayout(view) == QUANPIN_NINE_KEY_LAYOUT;
+    /** 中文全拼九键可直接选字面英文字母；专用英文模式始终使用标准 26 键。 */
+    boolean englishNineKeyActive() {
+        return !dedicatedEnglish && selectedScheme == KeyboardScheme.QUANPIN_NINE_KEY
+            && displayedTouchLayout(view) == QUANPIN_NINE_KEY_LAYOUT && !nineKeyShuangpinGrid(view);
+    }
+
+    String englishNineKeyLetters() {
+        return englishNineKeyActive() && englishNineKey.matches(connection, currentDocumentIdentifier)
+            ? englishNineKey.letters(letterCase.usesUppercase()) : "";
+    }
+
+    void openEnglishNineKey(int digit) {
+        if (!englishNineKeyActive() || connection == null) return;
+        englishNineKey.open(digit, connection, currentDocumentIdentifier);
+        imeLayoutRows.renderNineKeySpellings(false);
+    }
+
+    void chooseEnglishNineKey(long generation, int index) {
+        chooseEnglishNineKey(generation, index, false);
+    }
+
+    /** 点选中文九键侧栏里的字面字母：撤销本次数字产生的拼音预编辑，再上屏一个真实字符。 */
+    void chooseEnglishNineKey(long generation, int index, boolean uppercase) {
+        if (!englishNineKeyActive()) return;
+        int choice = englishNineKey.choice(generation, index, uppercase,
+            connection, currentDocumentIdentifier);
+        if (choice < 0) return;
+        if (hasEngineComposition()) discardComposition();
+        if (hasEngineComposition() || !commitText(String.valueOf((char) choice))) return;
+        englishNineKey.committed(generation);
+        render();
+    }
+
+    void cancelEnglishNineKeyPending() {
+        if (!englishNineKey.pending()) return;
+        englishNineKey.cancel();
+        imeLayoutRows.renderNineKeySpellings(false);
     }
 
     private boolean directEnglishActive() {
-        return dedicatedEnglish && !englishNineKeyActive();
+        return dedicatedEnglish;
     }
 
     private boolean englishSuggestionsActive() {
@@ -4076,10 +4120,10 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     void commitEnglishLiteral(int value) {
+        cancelEnglishNineKeyPending();
         if (connection == null || value < 32 || value > 126) return;
         if (englishSuggestionsActive() && " ,.!?:;".indexOf(value) >= 0
                 && commitEnglishBoundary((char) value)) return;
-        if (englishNineKeyActive() && session != 0) command(2);
         commitText(fullWidthOutput(String.valueOf((char) value)));
         if (directEnglishActive()) refreshEnglishSuggestions();
     }
@@ -4119,6 +4163,7 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     void space() {
+        cancelEnglishNineKeyPending();
         if (connection == null) return;
         if (commitFirstHandwritingCandidate()) return;
         // Space on a composing Zhuyin conversion is tone 1 or opens its list, as on a hardware keyboard; the commit command below would end the conversion and drop the pending syllable.
@@ -4241,6 +4286,16 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     /** Drops the composition without writing it. With a Korean Hanja list open the first cancel only closes the list, so this sends as many as KoreanInputPolicy.cancelsToDiscard says; Zhuyin's first cancel likewise only closes its list and Vietnamese's only takes the word back to its raw keys (`cancel_keeps_composition`), so a composition they leave standing takes one more. */
+    /** 待提交内容的共同入口；键盘手势不得据此删除已经上屏的正文。 */
+    boolean hasPendingInput() {
+        return englishNineKey.matches(connection, currentDocumentIdentifier) || hasEngineComposition();
+    }
+
+    void discardPendingInput() {
+        cancelEnglishNineKeyPending();
+        if (hasEngineComposition()) discardComposition();
+    }
+
     void discardComposition() {
         boolean keepsComposition = !koreanSchemeActive() && writtenCompositionActive();
         for (int cancels = KoreanInputPolicy.cancelsToDiscard(koreanHanjaListOpen()); cancels > 0; cancels--)
@@ -4308,6 +4363,7 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     int displayedTouchLayout(JSONObject value) {
+        // 中文九键的触屏形态只属于中文输入；英文键盘固定采用 QWERTY 26 键。
         if (dedicatedEnglish) return STANDARD_TOUCH_LAYOUT;
         if (value == null) return touchLayoutHint();
         int layout = touchLayout(value);
@@ -4570,6 +4626,7 @@ public final class MSIMEInputService extends InputMethodService {
 
     /** 临时大写只改变当前会话，不覆盖用户主动选择的中英模式。 */
     private void toggleInputLanguage(boolean shouldRender, boolean rememberMode) {
+        cancelEnglishNineKeyPending();
         if (session == 0) return;
         boolean nextEnglish = !dedicatedEnglish;
         boolean previousSuppressed = renderingSuppressed;
@@ -4588,7 +4645,9 @@ public final class MSIMEInputService extends InputMethodService {
             keyboardLayer = KeyboardLayout.Layer.LETTERS;
             letterCase.reset();
             // 布局变了时 refreshLetterCase 自己会整组重建；只是大写回到小写时就地改键面。
-            if (previousLayout != displayedTouchLayout(view) || previousUppercase)
+            if (previousLayout == QUANPIN_NINE_KEY_LAYOUT || displayedTouchLayout(view) == QUANPIN_NINE_KEY_LAYOUT)
+                imeLetterRows.rebuildKeyRows();
+            else if (previousLayout != displayedTouchLayout(view) || previousUppercase)
                 imeLetterRows.refreshLetterCase();
             updateAutomaticCapitalization(shouldRender);
             if (directEnglishActive()) refreshEnglishSuggestions();
@@ -4703,6 +4762,7 @@ public final class MSIMEInputService extends InputMethodService {
     }
 
     void enter() {
+        cancelEnglishNineKeyPending();
         if (connection == null) return;
         if (commitFirstHandwritingCandidate()) return;
         // With a Korean Hanja list open Return chooses the highlighted Hanja, as Space does: only the session knows the highlight, so it is the candidate command (msime_client.h). With no list Return writes the syllable out and then does its editor action below.
@@ -5073,6 +5133,8 @@ public final class MSIMEInputService extends InputMethodService {
         }
         // 迟到的回报可能只是输入法自己上一次写入的回声（例如上屏之后用户已经按下了下一个键），那不是光标移动，不能把新开始的组字取消掉；对不上任何预期的才按原来的规则处理。
         boolean ownEcho = selectionEcho.acknowledge(newStart, newEnd, composingStart, composingEnd);
+        // 自己连删引起的选区回声不能取消按压；外部移动光标则终止旧计时器。
+        if (!ownEcho && selectionChanged) imeLetterRows.cancelBackspaceRepeat();
         if (!ownEcho && selectionChanged) englishCorrectionRejectedPrefix = "";
         if (!ownEcho && quickDeleteUndo != null && !quickDeleteUndo.atSelection(newStart, newEnd)) {
             // 分段删除的中间选区回报可能迟到；按编辑器此刻的真实位置核对，不能仅凭旧回报丢掉备份。
@@ -5080,6 +5142,43 @@ public final class MSIMEInputService extends InputMethodService {
         }
         // 用户自己移了光标（或应用改了文字），之前补上的后半个不再是「下一个要跨过的」。
         if (!ownEcho && selectionChanged) pairedPunctuationStack.clear();
+        if (!ownEcho && selectionChanged && session != 0 && view != null
+                && connection != null && !editorCompositionSuppressed
+                && CompositionCaretPolicy.editable(InputViewValuePolicy.scheme(view, -1),
+                    InputViewValuePolicy.textOr(view, "local_mode", "none"),
+                    dedicatedEnglish, InputViewValuePolicy.editingText(view))) {
+            String editing = InputViewValuePolicy.editingText(view);
+            String inline = composingText(view, editing, true);
+            InlineCompositionCaretPolicy.Target target = InlineCompositionCaretPolicy.target(
+                oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd,
+                inline, editing, InputViewValuePolicy.textOr(view, "phrase_prefix", ""));
+            if (target != null) {
+                boolean valid = true;
+                if (target.restoreRegion()) {
+                    try {
+                        CharSequence before = connection.getTextBeforeCursor(newStart - target.start(), 0);
+                        CharSequence after = connection.getTextAfterCursor(target.end() - newStart, 0);
+                        valid = InlineCompositionCaretPolicy.matchesText(target, inline, before, after, newStart)
+                            && connection.setComposingRegion(target.start(), target.end());
+                    } catch (RuntimeException disconnected) {
+                        valid = false;
+                    }
+                }
+                if (valid) {
+                    int current = InputViewValuePolicy.integer(view, "caret_position", editing.length());
+                    int[] moves = CompositionCaretPolicy.moves(current, target.caret(), editing.length());
+                    if (moves.length > 0) {
+                        try {
+                            String answer = null;
+                            for (int step = 0; step < moves[1]; step++)
+                                answer = NativeClient.command(session, moves[0]);
+                            if (answer != null) apply(answer);
+                        } catch (JSONException | LinkageError error) { fail(error); }
+                    }
+                    return;
+                }
+            }
+        }
         if (!ownEcho && session != 0 && view != null && !InputViewValuePolicy.editingText(view).isEmpty()
                 && (newStart != composingEnd || newEnd != composingEnd)) {
             // Don't apply an empty composition over the editor's newly moved selection.
@@ -8552,6 +8651,7 @@ public final class MSIMEInputService extends InputMethodService {
         });
         bindInputMethodPicker(languageButton);
         layerButton = button(controls, "123", () -> {
+            cancelEnglishNineKeyPending();
             keyboardLayer = keyboardLayer == KeyboardLayout.Layer.LETTERS
                 ? KeyboardLayout.Layer.SYMBOLS : KeyboardLayout.Layer.LETTERS;
             imeLetterRows.rebuildKeyRows();

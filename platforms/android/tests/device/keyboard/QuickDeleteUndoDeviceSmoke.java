@@ -43,15 +43,15 @@ public final class QuickDeleteUndoDeviceSmoke extends DeviceSmoke {
         runOnMainSync(() -> fixture.rejectWrites = false);
         stage = "held downward undo restores deleted prefix";
         undo(false, false);
-        // 按下即删的 X 属于既有短按行为，撤回恢复的是之后快速清除的部分。
-        expect("合成😀内容尾");
+        // 短按延至松手，上滑前不再先删 X；撤回应完整恢复本次快速清除的前缀。
+        expect("合成😀内容X尾");
         stage = "multi-chunk deletion restores Unicode text in order";
         String large = "多段😀甲".repeat(1800);
         setup(large + "X尾", large.length() + 1);
         quickDelete();
         expect("尾");
         undo(false, false);
-        expect(large + "尾");
+        expect(large + "X尾");
         stage = "quick-delete backup survives short press until release";
         setup("合成文本X", 5);
         quickDelete();
