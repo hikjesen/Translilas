@@ -390,10 +390,18 @@ final class ImeLetterRows {
     private BackspaceSwipePolicy.Phase backspaceSwipePhase = BackspaceSwipePolicy.Phase.IDLE;
     private boolean backspaceUndo;
     private boolean backspaceUndoHeld;
+    private final BackspaceGesturePolicy backspaceGesture = new BackspaceGesturePolicy();
+    private Object backspaceTarget;
+    private long backspaceRevision;
+    private float backspaceDownX;
+    private float backspaceDownY;
 
-    /**
-     * 短按删一次，按住连删并逐级加速，同时显示上滑快速删除提示（#8321）；上滑框内松手快速删除（#5585）。存在备份时短按改为松手删，长按后下滑框内松手撤回（#8325）。
-     */
+    private boolean backspaceContextValid() {
+        return backspaceTarget != null && backspaceTarget == s.connection
+            && backspaceRevision == s.editorDocumentIdentifier();
+    }
+
+    /** 短按松手退格；左滑、长按只清待提交内容，上滑沿用快速删除，长按后下滑可撤回。 */
     void bindBackspaceRepeat(Button button, Runnable action) {
         button.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
@@ -402,27 +410,33 @@ final class ImeLetterRows {
                     s.backspaceRepeatButton = button;
                     s.backspaceRepeated = false;
                     s.backspaceClearedComposition = false;
-                    backspaceUndo = s.canUndoQuickDelete();
+                    backspaceTarget = s.connection;
+                    backspaceRevision = s.editorDocumentIdentifier();
+                    backspaceDownX = event.getX();
+                    backspaceDownY = event.getY();
+                    backspaceGesture.begin(s.hasPendingInput());
+                    backspaceUndo = !s.hasPendingInput() && s.canUndoQuickDelete();
                     button.setPressed(true);
-                    // 没有备份时按下即删并计数；有备份先等到松手，免得下滑撤回之前又破坏恢复位置。
-                    if (!backspaceUndo) button.performClick();
                     s.backspaceRepeatTask = new Runnable() {
                         private int repeats;
 
                         @Override public void run() {
                             if (s.backspaceRepeatButton != button || !button.isPressed()) return;
+                            if (!backspaceContextValid()) { cancelBackspaceRepeat(); return; }
                             if (backspaceUndo) {
+                                s.countKey(button);
                                 backspaceUndoHeld = true;
                                 backspaceSwipePhase = BackspaceSwipePolicy.Phase.REVEALED;
                                 if (s.quickDeleteOverlay != null) s.quickDeleteOverlay.show(button, false, true);
                                 return;
                             }
-                            // 连删无论重复几次都算一次按压，按下时已经计数。
+                            BackspaceGesturePolicy.Action held = backspaceGesture.hold();
+                            if (held == BackspaceGesturePolicy.Action.NONE) return;
+                            if (!s.backspaceRepeated) s.countKey(button);
                             s.backspaceRepeated = true;
-                            if (s.hasEngineComposition()) {
+                            if (held == BackspaceGesturePolicy.Action.CLEAR_PENDING) {
                                 s.imeKeyFeedback.playFeedback(button);
-                                // 长按删除整个音节，汉字列表打开时也一样。
-                                s.discardComposition();
+                                s.discardPendingInput();
                                 s.backspaceClearedComposition = true;
                                 s.main.removeCallbacks(this);
                                 s.backspaceRepeatTask = null;
@@ -446,6 +460,20 @@ final class ImeLetterRows {
                 }
                 case MotionEvent.ACTION_MOVE -> {
                     if (s.backspaceRepeatButton != button) return true;
+                    if (!backspaceContextValid() || event.getPointerCount() != 1) {
+                        cancelBackspaceRepeat();
+                        return true;
+                    }
+                    float dx = event.getX() - backspaceDownX;
+                    float dy = event.getY() - backspaceDownY;
+                    if (backspaceGesture.left(dx, dy, DimensionPolicy.density(s))) {
+                        stopBackspaceRepeatTask();
+                        button.setPressed(false);
+                        if (s.quickDeleteOverlay != null) s.quickDeleteOverlay.hide();
+                        return true;
+                    }
+                    if (backspaceGesture.phase() == BackspaceGesturePolicy.Phase.DONE
+                            || backspaceGesture.phase() == BackspaceGesturePolicy.Phase.CANCELLED) return true;
                     if (backspaceUndo) {
                         if (backspaceUndoHeld) {
                             BackspaceSwipePolicy.Phase next = BackspaceSwipePolicy.undoPhase(
@@ -463,7 +491,10 @@ final class ImeLetterRows {
                         }
                         return true;
                     }
-                    if (trackBackspaceSwipe(button, event.getY())) return true;
+                    if (backspaceGesture.allowsUp(dx, dy) && trackBackspaceSwipe(button, event.getY())) {
+                        backspaceGesture.up();
+                        return true;
+                    }
                     if (event.getX() < 0 || event.getY() < 0
                             || event.getX() >= button.getWidth()
                             || event.getY() >= button.getHeight()) {
@@ -474,21 +505,34 @@ final class ImeLetterRows {
                     return true;
                 }
                 case MotionEvent.ACTION_UP -> {
-                    boolean clear = s.backspaceRepeatButton == button
+                    boolean valid = s.backspaceRepeatButton == button && backspaceContextValid()
+                        && event.getPointerCount() == 1;
+                    boolean clear = valid
                         && BackspaceSwipePolicy.clearsOnRelease(backspaceSwipePhase);
                     boolean undo = backspaceUndo;
-                    boolean click = undo && !backspaceUndoHeld && button.isPressed();
+                    boolean counted = s.backspaceRepeated || backspaceUndoHeld;
+                    BackspaceGesturePolicy.Action released = valid ? backspaceGesture.release()
+                        : BackspaceGesturePolicy.Action.NONE;
+                    boolean click = released == BackspaceGesturePolicy.Action.DELETE
+                        && !backspaceUndoHeld && !s.backspaceRepeated && button.isPressed();
+                    boolean clearPending = released == BackspaceGesturePolicy.Action.CLEAR_PENDING;
                     cancelBackspaceRepeat();
                     button.setPressed(false);
                     if (clear) {
                         s.imeKeyFeedback.playFeedback(button);
+                        if (!counted) s.countKey(button);
                         if (undo) s.undoQuickDelete();
                         else s.deleteAllBeforeCursor();
+                    }
+                    if (clearPending) {
+                        s.countKey(button);
+                        s.imeKeyFeedback.playFeedback(button);
+                        s.discardPendingInput();
                     }
                     if (click) button.performClick();
                     return true;
                 }
-                case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE, MotionEvent.ACTION_POINTER_DOWN -> {
                     cancelBackspaceRepeat();
                     button.setPressed(false);
                     return true;
@@ -535,6 +579,8 @@ final class ImeLetterRows {
         backspaceSwipePhase = BackspaceSwipePolicy.Phase.IDLE;
         backspaceUndo = false;
         backspaceUndoHeld = false;
+        backspaceGesture.cancel();
+        backspaceTarget = null;
         if (s.quickDeleteOverlay != null) s.quickDeleteOverlay.hide();
     }
 
@@ -544,6 +590,7 @@ final class ImeLetterRows {
      * <p>不重建是 #6997 第 5 项的修法：重建会先 `removeAllViews` 再建新键，新键在下一次布局之前宽高都是 0，这段时间里落下的按压找不到键被整个丢掉；按在旧键上的手指也会因为旧键被摘下而收不到抬起。大小写只改键面，不改键的个数和位置，所以原来的键可以留着。
      */
     void refreshLetterCase() {
+        if (s.imeLayoutRows.refreshEnglishNineKeyCase()) return;
         if (!relabelLetterCase()) rebuildKeyRows();
     }
 
@@ -592,6 +639,8 @@ final class ImeLetterRows {
 
     void rebuildKeyRows() {
         if (s.keyRows == null) return;
+        if (!s.englishNineKeyActive() || s.keyboardLayer != KeyboardLayout.Layer.LETTERS)
+            s.englishNineKey.cancel();
         drawnTouchLayout = s.displayedTouchLayout(s.view);
         builtLanguageNumberSwap = s.localSettings.bool(AndroidLocalSettings.SWAP_LANGUAGE_NUMBER_KEYS);
         builtLayerPunctuation = null;

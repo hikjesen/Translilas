@@ -1,6 +1,6 @@
 # 架构与工程约束
 
-这份文档说明水杉输入法共享客户端的分层方式，以及哪些边界是有意为之、不能顺手打破的。修改代码前请先读这里；具体流程见[贡献指南](../.github/CONTRIBUTING.md)，公开发布前的检查见[开源发布清单](open-source-release.md)。
+Translilas 在水杉输入法的基础上优先维护 Android、Windows 和个人服务。按需查阅本页的模块归属和验证入口，开发顺序按[个人开发约定](../AGENTS.md)和[功能路线](plans/self-hosted-roadmap.md)安排。
 
 ## 分层
 
@@ -37,7 +37,7 @@ crates/engine                  输入算法与组合状态（纯 Rust）
 
 Tauri 在三个桌面平台上还承载共享面板：表情与符号、手写、屏幕键盘、语音、云词库和云剪贴板，Linux 另有本地剪贴板面板（`SurfaceRoute::Clipboard`，`msime-linux-settings --panel clipboard`）。Windows 原生设置窗口里语音、屏幕键盘、手写、云词库和云剪贴板这 5 个面板的入口拉起 Tauri 的 `MSIME.exe`（`platforms/windows/settings/SettingsNavigation.h` 的 `shell_links::all`）；表情与符号面板不从设置窗口打开，由 Server 的托盘菜单和浮动工具栏拉起（`platforms/windows/src/system/ShellSurfaces.h` 的 `shell_surface_request`）。
 
-由此，一个设置功能要在 `packages/ui` 实现一次，再在每个原生设置平台（Windows、iOS、Android）各实现一次。为了让每个平台的那一份只剩界面，设置项的校验、默认值、持久化和业务逻辑必须放在共享 Rust 层（偏好在 `crates/client-core`，账号、皮肤、词库等在 `crates/client-services`，语音与 AI 在 `crates/client-providers`，都经 `crates/host-api` 提供给原生宿主），原生设置界面不应复制这些规则。这条规则今天还没有全部落实，也没有脚本门禁：Android 的凭据预检（`platforms/android/java/app/msime/android/voice/VoiceProviderPolicy.java`）、润色方案（`VoicePolishSettingsPolicy.java`）仍写在原生界面一侧；新设置功能要先把规则下沉到上面对应的共享 Rust crate。Windows 语音页的服务目录和换服务字段补丁已由 `client-providers::voice::provider_catalog`、`provider_settings` 经 C ABI 提供，原生页只转换字段并保存。Android 的 ASR、润色服务列表与豆包流式接口预设也经同一目录的 JNI 入口读取，Java 只在识别列表前追加系统识别与本地模型；目录不可用时保留当前配置并禁用相关选择入口。 Android 的凭据换槽和换服务时清空地址、模型也由 `provider_settings` 经 `msime_client_voice_provider_update` 的 JNI 适配提供；`clear` 为显式策略，现有宿主缺省的 `fill_defaults` 行为不变。 Android 语音接口预检也通过 `msime_client_voice_endpoint_issue` 复用运行时 URL 校验，并保留移动传输既有的小写协议、无 `@` 输入限制；Java 只适配并严格解析结果，桥接失败不允许保存。Windows 账号页的昵称规范化、校验、默认显示名和长度上限也由 `client-services::account::name` 经 `msime_client_account_name` 提供。
+设置界面按本次实际使用的平台实现。Android 独有的键盘交互可以直接在原生宿主完成。已有共享偏好和接口优先复用。跨端设置的校验、默认值、持久化和业务逻辑优先放在共享 Rust 层（偏好在 `crates/client-core`，账号、皮肤、词库等在 `crates/client-services`，语音与 AI 在 `crates/client-providers`，都经 `crates/host-api` 提供给原生宿主），原生设置界面不应复制这些规则。这条规则今天还没有全部落实，也没有脚本门禁：Android 的凭据预检（`platforms/android/java/app/msime/android/voice/VoiceProviderPolicy.java`）、润色方案（`VoicePolishSettingsPolicy.java`）仍写在原生界面一侧；新设置功能要先把规则下沉到上面对应的共享 Rust crate。Windows 语音页的服务目录和换服务字段补丁已由 `client-providers::voice::provider_catalog`、`provider_settings` 经 C ABI 提供，原生页只转换字段并保存。Android 的 ASR、润色服务列表与豆包流式接口预设也经同一目录的 JNI 入口读取，Java 只在识别列表前追加系统识别与本地模型；目录不可用时保留当前配置并禁用相关选择入口。 Android 的凭据换槽和换服务时清空地址、模型也由 `provider_settings` 经 `msime_client_voice_provider_update` 的 JNI 适配提供；`clear` 为显式策略，现有宿主缺省的 `fill_defaults` 行为不变。 Android 语音接口预检也通过 `msime_client_voice_endpoint_issue` 复用运行时 URL 校验，并保留移动传输既有的小写协议、无 `@` 输入限制；Java 只适配并严格解析结果，桥接失败不允许保存。Windows 账号页的昵称规范化、校验、默认显示名和长度上限也由 `client-services::account::name` 经 `msime_client_account_name` 提供。
 
 云候选服务的 HTTP 配置、模板、响应路径和缓存由 `client-core::cloud::candidates` 持有，Host API 将请求描述符附在在线查询上，各宿主只执行传输；Linux 的在线服务返回原始 JSON 给共享层解析。完整配置和隐私边界见[云候选服务](cloud-candidates.md)。
 
@@ -65,14 +65,14 @@ OpenCC 七份简繁转换表归 `msime-dictionary/sources/opencc/`，由 `resour
 
 ## 验证
 
-验证投入遵循 [AGENTS.md 的项目级优先要求](../AGENTS.md#项目级优先要求mvp-与-p0p3)：先按证据、实际影响范围和可恢复性分级，再选择最小充分的验证。以下说明可用入口与覆盖面，不要求每项任务都运行全部检查；纯文档改动无需编译，已有充分且仍适用的结果无需重复运行。
+按本次改动选择最直接的验证入口。下文记录已有自动化和覆盖范围，个人试用只需说明对应版本、操作结果与待测项。常规验证可复用有效结果，CI 排队或其他宿主故障时继续独立交付。
 
 GitHub Actions 在 Pull Request 上分几条线跑，各自只被相关改动叫起来。`ci.yml` 跑仓库级检查：actionlint 校验全部 workflow 和它们内嵌的 shell，dependency-review 按 high 阈值拦截依赖。`ci-macos.yml` 用 Xcode 26.3（与发版同一个版本）在 arm64（Depot 的 macOS 26）与 x86_64（GitHub 的 macos-15-intel）上构建原生宿主并跑 ctest，另有一个 ASan/UBSan 任务，构建完还会 ad-hoc 签名并断言 bundle 的架构与 Info.plist 输入法键；macOS runner 只有 5 台，所以发往 `develop` 的 PR 只跑 arm64，x86_64 与 ASan/UBSan 留给发往 `main` 的 PR、定时运行和手动触发，推到 `develop` 或 `main` 时 macOS 与 iOS 都不再构建（PR 上已经跑过，合并后的回归由每天的定时运行兜底）。`ci-ios.yml` 跑共享 Swift 后端的 `swift test`、键盘工程配置校验和 XcodeGen 工程生成，其中偏重的设置与皮肤分片、以及需要 ML Kit 的手写用例只在进 `main` 的 Pull Request 上跑。`ci-platforms.yml` 在对应平台或共享层有改动时检查 Android（宿主契约与 JVM 冒烟）、Linux（固定容器内构建并跑 ctest）、HarmonyOS（类型检查与键盘逻辑测试）和 Windows（MinGW x64 交叉构建，以及 Windows runner 上独立编译 WinUI 3 设置工程），共享层（`crates/`、工作区清单、工具链等）有改动时还以普通用户在 Linux 上跑 `msime-engine` 的单元测试和 golden 基准。纯文档改动走 `ci-docs.yml`，它跑同一组仓库级检查并补上平台 workflow 按路径跳过的那几个必需检查名，免得一个只改 README 的 Pull Request 永远等一个不会来的报告。`codeql.yml` 在发往 `main` 的 Pull Request、推送到 `main` 和每日定时时扫 Actions、C/C++、Python 和 Rust，其中 Rust 覆盖 clippy 与 cargo audit 看不到的 FFI；Swift 分析只在每日定时和手动触发时跑，理由与 macOS 在推送时不构建相同；发往 `develop` 的 Pull Request 不扫，`develop` 由每日定时和发版时进 `main` 的那个 Pull Request 覆盖。`cargo-audit.yml` 单独对 `Cargo.lock` 的公告把关，在 `Cargo.lock`、`.cargo/audit.toml` 或它自身 workflow 变化的 Pull Request、推送到 `main` 以及每日定时运行：新公告是外部事件，不该让每个 Pull Request 同时变红，所以它不做必需检查。
 
-CI 之外的那一半由本地验证覆盖：上面这些作业没跑到的 Rust crate 的 `cargo test`、clippy、前端的类型检查与 vitest、Wine 下的 Windows 套件、句子转换评测和重排延迟预算都只在本地跑。它同时也是提交前的快速反馈：
+按需要运行相关 Rust 测试、前端类型检查、Windows 套件或性能评测。仓库级脚本可用于涉及多个模块的改动。
 
 ```sh
-bash scripts/verify-local.sh --quick   # 涉及编译边界时使用，按改动范围选择阶段
+bash scripts/verify-local.sh --quick   # 按范围做编译检查
 bash scripts/verify-local.sh           # 需要扩大验证时使用的全量入口
 ```
 
@@ -84,7 +84,7 @@ Linux 的原生宿主也一样，由 `platforms/linux/build-container.sh` 在同
 
 关键在于基线，不在于通过率。几个测试套件有长期存在的失败，所以单看「几个失败」没有意义；合并前唯一要回答的问题是「这次改动有没有弄坏原本能用的东西」。脚本因此把每一阶段失败的**测试名**与 `scripts/known-failures.txt` 对照，只有不在基线里的名字才算回归。那个文件里的每一行都是债务而不是豁免：修好一个就删一行，不要为了让运行变绿而新增。
 
-首次克隆后执行一次：
+需要在本机自动运行下列检查时，可启用仓库钩子。
 
 ```sh
 git config core.hooksPath .githooks
@@ -92,7 +92,7 @@ git config core.hooksPath .githooks
 
 三个钩子分工明确。`pre-commit` 是亚秒级的，只检查冲突标记和暂存 Rust 文件的格式——编译得起来的检查放在后面两个里，因为耗时一分钟的提交钩子会被关掉，然后一个都不剩。`pre-merge-commit` 在合并提交产生的那一刻跑 `--quick`，`pre-push` 作为没走合并路径的提交的兜底。`--quick` 会按改动范围跳过碰不到的平台阶段（依据是整个分支相对 `origin/develop` 的改动加上工作区，合并时进来的文件也在其中），并为每个跳过的阶段打印原因；`MSIME_VERIFY_ALL=1` 强制全部运行。曾有六次编译中断因为「合并了但没构建合并结果」进入 `develop`，`--quick` 正是为此存在。
 
-Rust 改动另需 `cargo fmt` 与 `cargo clippy`；UI 改动另需类型检查和构建。
+Rust 改动可选用相关 crate 的测试、格式检查或 clippy，UI 改动可选用类型检查、构建或实际操作。
 
 ## 各平台的验证覆盖面
 

@@ -351,11 +351,24 @@ final class ImeLayoutRows {
     private java.util.List<NineKeyShuangpinKeypad.Face> builtShuangpinFaces;
     /** 当前键行是 {@link #rebuildNineKeyRows} 建的。 */
     private boolean builtNineKeyGrid;
+    private Button englishNineKeyShift;
 
     /** 键行换成别的布局时调用。 */
     void forgetNineKeyGrid() {
         builtNineKeyGrid = false;
         builtShuangpinFaces = null;
+        englishNineKeyShift = null;
+    }
+
+    /** 英文九键只刷新大小写与待选列表，连续点字母时不拆掉正在使用的键行。 */
+    boolean refreshEnglishNineKeyCase() {
+        if (englishNineKeyShift == null || !s.englishNineKeyActive()
+                || s.keyboardLayer != KeyboardLayout.Layer.LETTERS) return false;
+        englishNineKeyShift.setText(s.letterCase.keyText());
+        englishNineKeyShift.setContentDescription(s.letterCase.accessibilityLabel(true));
+        s.imeStyler.styleButton(englishNineKeyShift, s.letterCase.usesUppercase());
+        renderNineKeySpellings(false);
+        return true;
     }
 
     /** 九宫格的键面过期了：拼音九键和九键双拼之间换了（布局编号相同，`apply` 不会重建），或者九键双拼换了表。 */
@@ -375,6 +388,7 @@ final class ImeLayoutRows {
 
         boolean digits = s.keyboardLayer == KeyboardLayout.Layer.SYMBOLS;
         boolean borrowed = s.displayedTouchLayout(s.view) != MSIMEInputService.QUANPIN_NINE_KEY_LAYOUT;
+        boolean english = s.englishNineKeyActive();
         // 左列符号可滚动和自定义，数字层左列底部另有 #+= 入口；数字层右列是删除、小数点和带语音手势的空格，0 移到底行中间（借用数字页同样如此）。
         FrameLayout sidebar = symbolSidebar(digits, true);
         attachSpellings(sidebar, SpellingPlacement.SIDEBAR);
@@ -403,6 +417,7 @@ final class ImeLayoutRows {
                     NineKeyLayout.face(key, digits, composing), description,
                     digits ? () -> commitNineKeyLiteral(NineKeyLayout.digitInput(key))
                         : NineKeyLayout.offersPunctuation(key, false) ? () -> symbolKey(key)
+                        : english ? () -> s.openEnglishNineKey(key.digit())
                         : () -> s.character(key.input()));
                 KeyboardTypographyPolicy.setFittedKeyTextSize(keyButton, 14,
                     digits ? 22 : KeyboardTypographyPolicy.NINE_KEY_LABEL_TEXT_SP);
@@ -418,13 +433,17 @@ final class ImeLayoutRows {
                     keyButton.setOnLongClickListener(ignored -> {
                         // 长按只算这格的一次按键，随后选择菜单不重复统计。
                         s.countKey(keyButton);
+                        if (english) {
+                            s.commitEnglishLiteral('0' + key.digit());
+                            return true;
+                        }
                         showNineKeyHoldOptions(keyButton, NineKeyLayout.digitInput(key),
                             NineKeyLayout.offersPunctuation(key, false) ? ""
                                 : key.label().toLowerCase(java.util.Locale.ROOT));
                         return true;
                     });
                 }
-                if (!digits) bindNineKeySwipe(keyButton, key);
+                if (!digits && !english) bindNineKeySwipe(keyButton, key);
                 addNineKey(row, keyButton);
             }
             grid.addView(row, LayoutPolicy.weightedWidthParams(1));
@@ -433,6 +452,10 @@ final class ImeLayoutRows {
 
         LinearLayout actions = LayoutPolicy.column(s);
         Runnable deleteAction = borrowed ? s::deleteFromHandwriting : () -> {
+            if (s.englishNineKey.pending()) {
+                s.discardPendingInput();
+                return;
+            }
             if (s.connection != null && !s.command(0)) s.deleteCodePointBeforeCursor();
         };
         Button delete = s.keyId(s.backspaceKey(deleteAction), "Backspace");
@@ -454,14 +477,18 @@ final class ImeLayoutRows {
             return;
         }
         // 重输：组字时丢掉整串数字和选过的拼音，和搜狗、讯飞九键右列的「重输」在同一个位置。这一格曾经改成「拆分」、重输挪到长按 ⌫，用户照习惯按这里清空却得到一个音节分界，长按 ⌫ 也没人知道；拆分现在是组字时的 1 键「分词」（symbolKey）。长按 ⌫ 清空照旧保留。没在组字时什么也不发生。
-        Button rewrite = s.keyboardKey("重输", "重新输入拼音", () -> {
-            if (s.hasEngineComposition()) s.discardComposition();
-        });
+        Button rewrite = english
+            ? s.keyId(s.iconKey(KeyboardIconKey.Kind.SHIFT, s.letterCase.keyText(),
+                s.letterCase.accessibilityLabel(true), s::toggleEnglishNineKeyCase), "ShiftLeft")
+            : s.keyboardKey("重输", "重新输入拼音", () -> {
+                if (s.hasEngineComposition()) s.discardComposition();
+            });
+        englishNineKeyShift = english ? rewrite : null;
         KeyboardTypographyPolicy.setKeyTextSize(rewrite, KeyboardTypographyPolicy.NINE_KEY_ACTION_TEXT_SP);
         if (rewrite instanceof KeyboardPressButton press) press.setKeyboardRole(KeyboardKeyRole.ACCENT);
         addNineKey(actions, rewrite);
         java.util.List<String> punctuation = NineKeyLayout.punctuation();
-        String last = punctuation.get(punctuation.size() - 1);
+        String last = english ? "!" : punctuation.get(punctuation.size() - 1);
         Button exclamation = s.keyId(s.keyboardKey(last, "符号 " + last,
             () -> commitNineKeyLiteral(last)), "SoftPunctuation");
         KeyboardTypographyPolicy.setKeyTextSize(exclamation, KeyboardTypographyPolicy.NINE_KEY_LABEL_TEXT_SP);
@@ -758,6 +785,7 @@ final class ImeLayoutRows {
      * 拼音九键的 1 键：组字时是「分词」，把 ' 送给引擎，在已打的数字末尾定一个音节分界，只定在哪里断、不定是哪个拼音：94 分词 26 仍可以是 xi'an（西安）或 yi'an，但不再是 xian（先）；读音栏显示成 94'26，⌫ 先删分界再删数字。没在组字时是「@#」，把当前模式的常用标点放进候选条（{@link ImeNineKeyQuickPunctuation}），符号面板改从底行最左边的 符 打开。
      */
     private void symbolKey(NineKeyLayout.Key key) {
+        s.cancelEnglishNineKeyPending();
         if (NineKeyLayout.separatesSyllables(key, false, s.hasEngineComposition())) {
             s.character('\'', false);
         } else {
@@ -1390,7 +1418,18 @@ final class ImeLayoutRows {
         // 注音 9 键的选择条列出当前要钉住的那个音节的各个读音（ㄋㄧˇ、ㄌㄧˇ），拼音九键的列出拼音。
         boolean zhuyin = layout == KeyboardLayout.ZHUYIN_NINE_KEY_LAYOUT;
         boolean fourteenKey = layout == MSIMEInputService.FOURTEEN_KEY_LAYOUT;
-        Spellings spellings = Spellings.of(s.view);
+        boolean english = s.englishNineKeyActive();
+        Spellings spellings;
+        if (english) {
+            String letters = s.englishNineKeyLetters();
+            java.util.List<String> values = new java.util.ArrayList<>();
+            java.util.List<Integer> indices = new java.util.ArrayList<>();
+            for (int index = 0; index < letters.length(); index++) {
+                values.add(String.valueOf(letters.charAt(index)));
+                indices.add(index);
+            }
+            spellings = new Spellings(s.englishNineKey.generation(), values, indices);
+        } else spellings = Spellings.of(s.view);
         boolean visible = !suppressed && s.keyboardLayer == KeyboardLayout.Layer.LETTERS
             && (MSIMEInputService.drawsKeyGrid(layout) || zhuyin)
             && !spellings.values().isEmpty();
@@ -1401,7 +1440,7 @@ final class ImeLayoutRows {
             if (visible) ViewPolicy.setInvisible(nineKeyPunctuation);
             else ViewPolicy.show(nineKeyPunctuation);
         }
-        s.nineKeySpellingScroll.setContentDescription(zhuyin ? "注音读音选择"
+        s.nineKeySpellingScroll.setContentDescription(english ? "英文九键逐字选择" : zhuyin ? "注音读音选择"
             : fourteenKey ? "14 键拼音选择" : "九键拼音选择");
         if (!visible) {
             s.nineKeySpellingIndices = java.util.List.of();
@@ -1446,7 +1485,14 @@ final class ImeLayoutRows {
             if (slotVisible) {
                 String spelling = values.get(slot);
                 key.setText(spelling);
-                key.setContentDescription(NineKeyPanelPolicy.spellingDescription(spelling, zhuyin));
+                key.setContentDescription(english ? "选择英文字母 " + spelling
+                    : NineKeyPanelPolicy.spellingDescription(spelling, zhuyin));
+                long generation = spellings.generation();
+                long session = s.session;
+                int index = spellings.indices().get(slot);
+                s.bindCountedAction(key, english
+                    ? () -> s.chooseEnglishNineKey(generation, index)
+                    : () -> chooseNineKeySpelling(session, generation, index));
             }
         }
     }

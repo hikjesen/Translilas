@@ -95,11 +95,12 @@ public final class NineKeyEnglishDeviceSmoke extends DeviceSmoke {
             tap(described("关闭符号面板"));
             await(key("@#"));
 
-            // 九键切到独立英文后画 26 键，逗号的可见性必须跟随实际键面。
+            // 九键切到独立英文后保留九键，原有标点入口仍可直接上屏。
             stage = "nine-key switches to English comma";
             tap(described("切换到英文输入"));
-            await(key("q"));
-            tap(describedPrefix("常用标点："));
+            await(key("ABC"));
+            tap(key("@#"));
+            tap(described("常用标点 1：,"));
             await(field("msime-test-plain").and(node -> node.getText() != null
                 && node.getText().toString().equalsIgnoreCase("ok11、,")));
         } finally {
