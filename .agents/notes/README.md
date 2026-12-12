@@ -1,7 +1,5 @@
-# 决策笔记
+# Translilas 决策笔记
 
-本目录按 write-notes-like-deepseek 维护跨会话决策笔记。方法、格式与「什么改动必须写」的判定标准见 [../skills/write-notes-like-deepseek/SKILL.md](../skills/write-notes-like-deepseek/SKILL.md)。
+个人开发按 [AGENTS.md](../../AGENTS.md) 执行，功能需求查[路线](../../docs/plans/self-hosted-roadmap.md)。笔记用于解释值得保留的取舍，日常改动可直接提交。旧笔记记录当时的上游流程和版本行为，当前需求以最新规格为准。
 
-- 路径即状态：`{proposed|implemented|rejected|archived}/{feature|bug-fix|simplification|architecture|process|testing}/yyyy-mm-dd-主题.md`
-- 不设 INDEX.md：目录位置本身就是状态，检索用 ripgrep 直接搜本目录。
-- 校验：仓库根执行 `pnpm run verify-notes`；旧决定被取代时用 `pnpm run archive-agent-note` 归档封印。
+需要留存决策时，可在原主题更新。沿用 `{proposed|implemented|rejected|archived}/{feature|bug-fix|simplification|architecture|process|testing}/yyyy-mm-dd-主题.md` 路径，格式参考[写作说明](../skills/write-notes-like-deepseek/SKILL.md)。检查入口为 `pnpm run verify-notes`。
